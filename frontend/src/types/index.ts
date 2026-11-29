@@ -141,6 +141,18 @@ export interface Contract {
   services?: ContractService[];
 }
 
+/** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
+export interface ContractInput {
+  roomId: number;
+  startDate: string;
+  endDate?: string;
+  rentPrice: number;
+  deposit: number;
+  tenantIds: number[];
+  primaryTenantId: number;
+  services: { serviceId: number; quantity: number }[];
+}
+
 export interface MeterReading {
   id: number;
   roomId: number;
@@ -167,6 +179,58 @@ export interface RoomDetail extends Omit<Room, 'building'> {
 
 export type MaintenanceStatus = 'OPEN' | 'IN_PROGRESS' | 'DONE' | 'REJECTED';
 
+export type InvoiceStatus = 'DRAFT' | 'UNPAID' | 'PARTIAL' | 'PAID' | 'CANCELLED';
+
+export interface InvoiceItemRow {
+  id: number;
+  type: 'RENT' | 'ELECTRICITY' | 'WATER' | 'SERVICE' | 'OTHER' | 'DISCOUNT';
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+}
+
+export interface InvoiceSummary {
+  id: number;
+  contractId: number;
+  period: string;
+  status: InvoiceStatus;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  building: { id: number; name: string };
+  room: { id: number; name: string };
+  primaryTenant: { id: number; fullName: string } | null;
+}
+
+export interface InvoiceDetail extends InvoiceSummary {
+  issuedAt: string | null;
+  paymentCode: string;
+  note: string | null;
+  items: InvoiceItemRow[];
+  payments: {
+    id: number;
+    amount: number;
+    method: 'CASH' | 'BANK_TRANSFER' | 'VIETQR';
+    paidAt: string;
+    note: string | null;
+  }[];
+}
+
+interface InvoiceContractReference {
+  roomId: number;
+  roomName: string;
+  contractId: number;
+}
+
+export type InvoiceSkipReason = 'ALREADY_EXISTS' | 'MULTIPLE_CONTRACTS' | 'PARTIAL_PERIOD';
+
+export interface InvoiceGenerationResult {
+  created: number;
+  skipped: (InvoiceContractReference & { reason: InvoiceSkipReason })[];
+  missingReadings: InvoiceContractReference[];
+}
+
 export interface MaintenanceRequest {
   id: number;
   roomId: number;
@@ -182,12 +246,33 @@ export interface MaintenanceRequest {
     name: string;
     building?: { id: number; name: string; address?: string };
   };
+  createdBy?: {
+    id: number;
+    fullName: string;
+    phone?: string;
+    email?: string;
+  };
 }
 
 export interface CreateMaintenanceInput {
   title: string;
   description?: string;
   imageUrl?: string;
+}
+
+export interface NotificationItem {
+  id: number;
+  userId: number;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationListResponse {
+  items: NotificationItem[];
+  unreadCount: number;
 }
 
 export interface ActiveContract {

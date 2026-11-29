@@ -31,10 +31,10 @@ export const landlordNav: NavItem[] = [
   { path: '/room-map', label: 'Sơ đồ phòng', icon: <LayoutOutlined /> },
   { path: '/services', label: 'Dịch vụ', icon: <AppstoreOutlined /> },
   { path: '/tenants', label: 'Khách thuê', icon: <TeamOutlined /> },
-  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined />, owner: 'TV2', week: 4 },
+  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined /> },
   { path: '/meter-readings', label: 'Chỉ số điện nước', icon: <ThunderboltOutlined />, owner: 'TV3', week: 4 },
-  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined />, owner: 'TV3', week: 5 },
-  { path: '/maintenance', label: 'Sự cố', icon: <ToolOutlined />, owner: 'TV4', week: 4 },
+  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined /> },
+  { path: '/maintenance', label: 'Sự cố', icon: <ToolOutlined /> },
 ];
 
 export const tenantNav: NavItem[] = [
