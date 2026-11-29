@@ -1,17 +1,11 @@
 import { prisma } from '../../lib/prisma';
 import { AppError, notFound } from '../../utils/app-error';
+import { overdueInvoiceWhere } from '../../utils/invoice-overdue';
 import { getBuilding } from '../buildings/buildings.service';
 import type { CreateRoomInput, ListRoomsQuery, UpdateRoomInput } from './rooms.schema';
 
 // Phòng KHÔNG có ownerId → kiểm tra quyền gián tiếp qua tòa nhà: room.building.ownerId.
 // Mọi truy vấn đều phải có điều kiện `building: { ownerId }`.
-
-// Hóa đơn đã phát hành, chưa thu đủ và đã qua hạn đóng → "quá hạn".
-// Schema không có trạng thái OVERDUE riêng: quá hạn = UNPAID/PARTIAL + dueDate < hiện tại.
-const overdueInvoiceWhere = () => ({
-  status: { in: ['UNPAID' as const, 'PARTIAL' as const] },
-  dueDate: { lt: new Date() },
-});
 
 export async function listRooms(ownerId: number, query: ListRoomsQuery) {
   const where = {
