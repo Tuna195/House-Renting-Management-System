@@ -7,6 +7,7 @@ import roomRoutes from './modules/rooms/rooms.routes';
 import invoiceRoutes from './modules/invoices/invoices.routes';
 import contractRoutes from './modules/contracts/contracts.routes';
 import serviceRoutes from './modules/services/services.routes';
+import dashboardRoutes from './modules/dashboard/dashboard.routes';
 
 import portalRoutes from './modules/portal/portal.routes';
 import notificationRoutes from './modules/notifications/notifications.routes';
@@ -30,6 +31,7 @@ api.use('/maintenance', maintenanceRoutes); // TV4 — Tuần 4 (Quản lý sự
 api.use('/meter-readings', meterRoutes);
 api.use('/invoices', invoiceRoutes);
 api.use('/contracts', contractRoutes); // TV2 — Tuần 4
+api.use('/dashboard', dashboardRoutes); // TV1 — Tuần 6
 
 // TODO — các module sẽ thêm (xem docs/05-api.md để biết ai phụ trách):
 // api.use('/payments', paymentRoutes);            // TV2 — Tuần 8 (VietQR + webhook)

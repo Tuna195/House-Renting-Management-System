@@ -330,3 +330,10 @@ Authorization: Bearer {{token}}
 ### Khách thuê: mỗi khách có currentRoom; q tìm theo tên, SĐT hoặc tên phòng đang thuê
 GET {{baseUrl}}/tenants?q=P101
 Authorization: Bearer {{token}}
+
+### ---------- TV1 tuần 6: Dashboard ----------
+
+### Số liệu Tổng quan: phòng theo trạng thái + tỷ lệ lấp đầy (%), đã thu tháng này, còn phải thu,
+### số hóa đơn quá hạn, sự cố chưa xong, HĐ hết hạn trong 30 ngày, 5 hóa đơn quá hạn, 5 sự cố mới
+GET {{baseUrl}}/dashboard/summary
+Authorization: Bearer {{token}}
