@@ -137,6 +137,18 @@ export interface Contract {
   services?: ContractService[];
 }
 
+/** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
+export interface ContractInput {
+  roomId: number;
+  startDate: string;
+  endDate?: string;
+  rentPrice: number;
+  deposit: number;
+  tenantIds: number[];
+  primaryTenantId: number;
+  services: { serviceId: number; quantity: number }[];
+}
+
 export interface MeterReading {
   id: number;
   roomId: number;
