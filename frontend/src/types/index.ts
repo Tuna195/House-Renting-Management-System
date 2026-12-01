@@ -137,6 +137,18 @@ export interface Contract {
   services?: ContractService[];
 }
 
+/** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
+export interface ContractInput {
+  roomId: number;
+  startDate: string;
+  endDate?: string;
+  rentPrice: number;
+  deposit: number;
+  tenantIds: number[];
+  primaryTenantId: number;
+  services: { serviceId: number; quantity: number }[];
+}
+
 export interface MeterReading {
   id: number;
   roomId: number;
@@ -277,4 +289,87 @@ export interface ActiveContract {
       address: string;
     };
   };
+}
+
+export interface PortalContractTenant {
+  tenantId: number;
+  isPrimary: boolean;
+  tenant: {
+    id: number;
+    fullName: string;
+    phone: string;
+    email: string | null;
+  };
+}
+
+export interface PortalContractService {
+  serviceId: number;
+  quantity: number;
+  service: {
+    id: number;
+    name: string;
+    price: number;
+    unit: ServiceUnit;
+    isActive: boolean;
+  };
+}
+
+export interface PortalContractDetail {
+  id: number;
+  roomId: number;
+  startDate: string;
+  endDate: string | null;
+  rentPrice: number;
+  deposit: number;
+  status: ContractStatus;
+  room: {
+    id: number;
+    name: string;
+    floor: number | null;
+    area: number | null;
+    maxOccupants: number;
+    building: {
+      id: number;
+      name: string;
+      address: string;
+    };
+  };
+  tenants: PortalContractTenant[];
+  services: PortalContractService[];
+}
+
+export interface PortalMeResponse {
+  user: {
+    id: number;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  contract: PortalContractDetail | null;
+}
+
+export interface PortalInvoiceSummary {
+  id: number;
+  contractId: number;
+  period: string;
+  status: InvoiceStatus;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  issuedAt: string | null;
+  paymentCode: string;
+  building: { id: number; name: string; address: string };
+  room: { id: number; name: string };
+}
+
+export interface PortalInvoiceDetail extends PortalInvoiceSummary {
+  note: string | null;
+  items: InvoiceItemRow[];
+  payments: {
+    id: number;
+    amount: number;
+    method: 'CASH' | 'BANK_TRANSFER' | 'VIETQR';
+    paidAt: string;
+    note: string | null;
+  }[];
 }
