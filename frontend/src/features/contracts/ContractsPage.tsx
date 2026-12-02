@@ -6,6 +6,7 @@ import { useState } from 'react';
 import dayjs from 'dayjs';
 import { contractsApi } from '../../api/contracts';
 import { getErrorMessage } from '../../api/client';
+import { PageHeading } from '../../components/PageHeading';
 import type { Contract, ContractInput, ContractStatus } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
 import { ContractFormModal } from './ContractFormModal';
@@ -137,10 +138,10 @@ export default function ContractsPage() {
   ];
 
   return (
-    <Card
-      title="Hợp đồng"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Hợp đồng" description="Gắn người thuê với phòng, ghi thời hạn thuê, tiền cọc và các dịch vụ tính vào hóa đơn." />
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Input.Search
             allowClear
             placeholder="Tìm phòng hoặc người đại diện"
@@ -160,28 +161,27 @@ export default function ContractsPage() {
             Thêm hợp đồng
           </Button>
         </Space>
-      }
-    >
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          message={getErrorMessage(error)}
-          action={
-            <Button size="small" onClick={() => void refetch()}>
-              Thử lại
-            </Button>
-          }
-          style={{ marginBottom: 16 }}
+        {isError && (
+          <Alert
+            type="error"
+            showIcon
+            message={getErrorMessage(error)}
+            action={
+              <Button size="small" onClick={() => void refetch()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        <Table rowKey="id" columns={columns} dataSource={filteredContracts} loading={isLoading} scroll={{ x: 900 }} />
+        <ContractFormModal
+          open={formOpen}
+          submitting={createMutation.isPending}
+          onCancel={() => setFormOpen(false)}
+          onSubmit={(values) => createMutation.mutate(values)}
         />
-      )}
-      <Table rowKey="id" columns={columns} dataSource={filteredContracts} loading={isLoading} scroll={{ x: 900 }} />
-      <ContractFormModal
-        open={formOpen}
-        submitting={createMutation.isPending}
-        onCancel={() => setFormOpen(false)}
-        onSubmit={(values) => createMutation.mutate(values)}
-      />
-    </Card>
+      </Card>
+    </div>
   );
 }

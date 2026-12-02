@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { roomsApi } from '../../api/rooms';
+import { PageHeading } from '../../components/PageHeading';
 import type { Room, RoomStatus } from '../../types';
 import { formatVND } from '../../utils/format';
 import { ROOM_STATUS, ROOM_STATUS_OPTIONS } from '../../utils/status';
@@ -115,10 +116,10 @@ export default function RoomsPage() {
   ];
 
   return (
-    <Card
-      title="Phòng"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Phòng" description="Quản lý phòng theo tòa nhà, xem giá thuê và phòng nào đang trống." />
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Select
             allowClear
             placeholder="Tất cả tòa nhà"
@@ -145,19 +146,18 @@ export default function RoomsPage() {
             Thêm phòng
           </Button>
         </Space>
-      }
-    >
-      <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 700 }} />
+        <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 700 }} />
 
-      <RoomFormModal
-        open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
-        defaultBuildingId={buildingId}
-        buildings={buildings}
-        submitting={saveMutation.isPending}
-        onCancel={() => setEditing(null)}
-        onSubmit={(values) => saveMutation.mutate(values)}
-      />
-    </Card>
+        <RoomFormModal
+          open={editing !== null}
+          initialValues={editing && editing !== 'new' ? editing : undefined}
+          defaultBuildingId={buildingId}
+          buildings={buildings}
+          submitting={saveMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(values) => saveMutation.mutate(values)}
+        />
+      </Card>
+    </div>
   );
 }

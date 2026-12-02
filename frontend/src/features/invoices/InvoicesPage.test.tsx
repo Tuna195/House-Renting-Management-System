@@ -89,10 +89,7 @@ it('chỉ cho tạo khi đủ tòa nhà và kỳ, rồi hiển thị kết quả
   renderPage();
   const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Tạo hóa đơn kỳ này' });
   expect(button.disabled).toBe(true);
-  const hint = screen.getByLabelText('Chọn tòa nhà và kỳ hóa đơn để tạo');
-  fireEvent.focus(hint);
-  expect(await screen.findByRole('tooltip')).toBeDefined();
-  fireEvent.blur(hint);
+  expect(screen.getByText('Chọn tòa nhà và kỳ hóa đơn để tạo').id).toBe(button.getAttribute('aria-describedby'));
 
   await selectPeriod();
   expect(button.disabled).toBe(true);
@@ -106,6 +103,7 @@ it('chỉ cho tạo khi đủ tòa nhà và kỳ, rồi hiển thị kết quả
   expect(report.getByText(/Đã tạo:/).textContent).toBe('Đã tạo: 1 · Bỏ qua: 1 · Thiếu chỉ số: 1');
   expect(report.getByText('P102 (hợp đồng #42): Đã có hóa đơn')).toBeDefined();
   expect(report.getByText('P103 (hợp đồng #43)')).toBeDefined();
+  expect(report.getByRole('link', { name: 'Ghi chỉ số còn thiếu' }).getAttribute('href')).toBe('/meter-readings?buildingId=4&period=2026-10');
 });
 
 it('hiển thị thông báo lỗi 400 từ API tạo hóa đơn', async () => {

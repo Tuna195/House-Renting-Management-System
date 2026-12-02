@@ -19,12 +19,26 @@ export interface AuthResponse {
 
 export type WaterBillingType = 'PER_M3' | 'PER_PERSON';
 
+export interface ElectricityTier {
+  id?: number;
+  upTo: number | null;
+  price: number;
+}
+
+export interface UtilityPricingInput {
+  electricityPrice: number;
+  electricityTiers: { upTo: number | null; price: number }[];
+  waterPrice: number;
+  waterBillingType: WaterBillingType;
+}
+
 export interface Building {
   id: number;
   name: string;
   address: string;
   description: string | null;
   electricityPrice: number;
+  electricityTiers?: ElectricityTier[];
   waterPrice: number;
   waterBillingType: WaterBillingType;
   invoiceDueDay: number;
@@ -135,6 +149,18 @@ export interface Contract {
   room?: Pick<Room, 'id' | 'name'> & { building?: Pick<Building, 'id' | 'name'> };
   tenants?: ContractTenant[];
   services?: ContractService[];
+}
+
+/** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
+export interface ContractInput {
+  roomId: number;
+  startDate: string;
+  endDate?: string;
+  rentPrice: number;
+  deposit: number;
+  tenantIds: number[];
+  primaryTenantId: number;
+  services: { serviceId: number; quantity: number }[];
 }
 
 export interface MeterReading {
