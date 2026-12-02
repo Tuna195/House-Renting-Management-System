@@ -78,20 +78,30 @@ export default function MeterReadingsPage() {
   }
 
   function meterColumns(title: string, kind: MeterKind): TableColumnsType<EditableMeterRow>[number] {
+    const groupClass = kind === 'electric' ? 'reading-group--electric' : 'reading-group--water';
+    const dividerClass = kind === 'water' ? 'reading-group-start' : undefined;
     return {
       title,
+      className: `${groupClass}${dividerClass ? ` ${dividerClass}` : ''}`,
       children: [
-        { title: 'Đầu kỳ', render: (_, row) => renderInput(row, `${kind}Start`) },
-        { title: 'Cuối kỳ', render: (_, row) => renderInput(row, `${kind}End`) },
-        { title: 'Đã dùng', render: (_, row) => <ConsumptionCell row={row} kind={kind} /> },
+        { title: 'Đầu kỳ', width: 116, align: 'right', className: dividerClass, render: (_, row) => renderInput(row, `${kind}Start`) },
+        { title: 'Cuối kỳ', width: 116, align: 'right', render: (_, row) => renderInput(row, `${kind}End`) },
+        { title: 'Đã dùng', width: 112, align: 'right', render: (_, row) => <ConsumptionCell row={row} kind={kind} /> },
       ],
     };
   }
 
   const columns: TableColumnsType<EditableMeterRow> = [
-    { title: 'Phòng', width: 126, render: (_, row) => (
-      <div><Typography.Text strong>{row.room.name}</Typography.Text>{row.locked && <div><Tag>Đã khóa</Tag></div>}</div>
-    ) },
+    {
+      title: 'Phòng',
+      width: 132,
+      render: (_, row) => (
+        <div className="reading-room-cell">
+          <Typography.Text strong>{row.room.name}</Typography.Text>
+          {row.locked && <Tag>Đã khóa</Tag>}
+        </div>
+      ),
+    },
     meterColumns('Điện (kWh)', 'electric'),
     meterColumns('Nước (m³)', 'water'),
   ];
@@ -165,8 +175,9 @@ export default function MeterReadingsPage() {
                 ))}
               </div>
             ) : (
-              <Table rowKey={(row) => row.room.id} dataSource={rows} columns={columns} size="small"
-                loading={readingsQuery.isFetching} pagination={false} scroll={{ x: 760 }} />
+              <Table className="reading-table" bordered rowKey={(row) => row.room.id} dataSource={rows} columns={columns} size="small"
+                rowClassName={(row) => (row.locked ? 'reading-row--locked' : '')}
+                loading={readingsQuery.isFetching} pagination={false} scroll={{ x: 820 }} />
             )}
             <div className="reading-actions">
               <Button type="primary" loading={isSaving} disabled={!canSave} aria-describedby={saveHint ? 'reading-save-hint' : undefined}

@@ -3,12 +3,12 @@
 // Luồng dữ liệu:
 //   useQuery     → gọi API lấy danh sách, tự lo trạng thái loading/lỗi và cache
 //   useMutation  → gọi API thêm/sửa/xóa; xong thì invalidateQueries để danh sách tự tải lại
-import { DeleteOutlined, EditOutlined, PlusOutlined, SettingOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Grid, Popconfirm, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { PageHeading } from '../../components/PageHeading';
@@ -96,9 +96,9 @@ export default function BuildingsPage() {
     onError: (error) => message.error(getErrorMessage(error)),
   });
 
-  function renderActions(building: Building) {
+  function renderActions(building: Building, wrap = false) {
     return (
-      <Space wrap>
+      <Space size="small" wrap={wrap}>
         <Button icon={<SettingOutlined aria-hidden />} onClick={() => setPricingBuilding(building.id)}>
           Tùy chỉnh giá điện nước
         </Button>
@@ -107,28 +107,36 @@ export default function BuildingsPage() {
           onConfirm={() => deleteMutation.mutate(building.id)}>
           <Button danger icon={<DeleteOutlined />} aria-label={`Xóa ${building.name}`} />
         </Popconfirm>
-        <Link to={{ pathname: '/meter-readings', search: billingSearch({ buildingId: building.id }).toString() }}>Ghi chỉ số</Link>
       </Space>
     );
   }
 
   const columns: ColumnsType<Building> = [
-    { title: 'Tên tòa nhà', dataIndex: 'name', render: (name: string, b) => <><b>{name}</b><br /><small>{b.address}</small></> },
-    { title: 'Số phòng', align: 'center', render: (_, b) => b._count?.rooms ?? 0 },
+    {
+      title: 'Tên tòa nhà',
+      dataIndex: 'name',
+      render: (name: string, b) => (
+        <div>
+          <Typography.Text strong>{name}</Typography.Text>
+          <div><Typography.Text type="secondary">{b.address}</Typography.Text></div>
+        </div>
+      ),
+    },
+    { title: 'Số phòng', align: 'center', width: 100, render: (_, b) => b._count?.rooms ?? 0 },
     { title: 'Giá điện', render: (_, building) => renderElectricityPrice(building) },
     { title: 'Giá nước', render: (_, building) => renderWaterPrice(building) },
-    { title: 'Hạn đóng', dataIndex: 'invoiceDueDay', align: 'center', render: (d: number) => `Ngày ${d}` },
+    { title: 'Hạn đóng', dataIndex: 'invoiceDueDay', align: 'center', width: 105, render: (d: number) => `Ngày ${d}` },
     {
       title: '',
       align: 'right',
-      render: (_, building) => renderActions(building),
+      width: 280,
+      render: (_, building) => renderActions(building, false),
     },
   ];
 
   return (
     <div className="page-stack">
       <PageHeading title="Tòa nhà" description="Quản lý thông tin tòa nhà, đặt giá điện nước cho các phòng và chọn ngày đến hạn thanh toán.">
-        <Link className="page-action-link" to="/meter-readings"><ThunderboltOutlined aria-hidden /> Ghi chỉ số theo tháng</Link>
         <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setEditing('new')}>
           Thêm tòa nhà
         </Button>
@@ -142,7 +150,7 @@ export default function BuildingsPage() {
       ) : screens.lg === false ? (
         <div className="building-list">
           {data.map((building) => (
-            <Card key={building.id} size="small" title={building.name} actions={[<div key="actions" className="building-card-actions">{renderActions(building)}</div>]}>
+            <Card key={building.id} size="small" title={building.name} actions={[<div key="actions" className="building-card-actions">{renderActions(building, true)}</div>]}>
               <div className="building-card-details">
                 <Typography.Text type="secondary">{building.address}</Typography.Text>
                 <div>{building._count?.rooms ?? 0} phòng · Hạn đóng ngày {building.invoiceDueDay}</div>
@@ -154,7 +162,7 @@ export default function BuildingsPage() {
         </div>
       ) : (
         <Card>
-          <Table rowKey="id" columns={columns} dataSource={data} scroll={{ x: 760 }} />
+          <Table rowKey="id" columns={columns} dataSource={data} scroll={{ x: 860 }} />
         </Card>
       )}
 

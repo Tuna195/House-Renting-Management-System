@@ -168,3 +168,11 @@ it('mở bảng giá đúng tòa nhà từ liên kết Ghi chỉ số', async ()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+it('không hiển thị các liên kết Ghi chỉ số thừa ở đầu trang và trong cột thao tác', async () => {
+  renderPage();
+
+  await screen.findByText('Nhà trọ Bách Khoa');
+  expect(screen.getByRole('button', { name: 'Thêm tòa nhà' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: /ghi chỉ số/i })).toBeNull();
+});

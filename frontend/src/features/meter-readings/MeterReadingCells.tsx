@@ -56,7 +56,7 @@ export function ReadingInputCell({ row, field, serverError, showLabel, onChange 
           }
         }}
       />
-      {error && <small id={errorId}>{error}</small>}
+      {error && <small id={errorId} className="reading-field-error">{error}</small>}
     </div>
   );
 }
@@ -64,10 +64,10 @@ export function ReadingInputCell({ row, field, serverError, showLabel, onChange 
 /** Hiển thị tiêu thụ và cảnh báo bằng chữ; dữ liệu chưa hợp lệ không tạo tiêu thụ giả. */
 export function ConsumptionCell({ row, kind }: { row: EditableMeterRow; kind: MeterKind }) {
   const consumption = getConsumption(row, kind);
-  if (!consumption) return '—';
+  if (!consumption) return <div className="reading-consumption"><Typography.Text type="secondary">—</Typography.Text></div>;
   return (
-    <div>
-      {consumption.usage} {kind === 'electric' ? 'kWh' : 'm³'}
+    <div className="reading-consumption">
+      <Typography.Text strong>{consumption.usage} {kind === 'electric' ? 'kWh' : 'm³'}</Typography.Text>
       {consumption.warning && <div><Typography.Text type="warning">{consumption.warning}</Typography.Text></div>}
     </div>
   );

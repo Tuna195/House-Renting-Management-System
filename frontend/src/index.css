@@ -175,8 +175,57 @@ body {
   font-weight: 600;
 }
 
+.reading-input.ant-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .reading-input.ant-input[disabled] {
   color: #595959;
+}
+
+.reading-field-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--ant-color-error-text, #cf1322);
+  line-height: 1.35;
+  text-align: left;
+}
+
+.reading-room-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.reading-consumption {
+  padding-top: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reading-table .ant-table-tbody > tr > td {
+  vertical-align: top;
+}
+
+.reading-table .ant-table-thead > tr:first-child > th.reading-group--electric {
+  background: #fffbe6;
+  text-align: center;
+}
+
+.reading-table .ant-table-thead > tr:first-child > th.reading-group--water {
+  background: #e6f4ff;
+  text-align: center;
+}
+
+.reading-table .ant-table-cell.reading-group-start {
+  border-inline-start: 2px solid #d9d9d9;
+}
+
+.reading-table .reading-row--locked > td {
+  background: #fafafa;
 }
 
 .reading-actions {
