@@ -10,6 +10,7 @@ import InvoicesPage from './features/invoices/InvoicesPage';
 import InvoiceDetailPage from './features/invoices/InvoiceDetailPage';
 import ContractsPage from './features/contracts/ContractsPage';
 import RoomDetailPage from './features/rooms/RoomDetailPage';
+import RoomMapPage from './features/rooms/RoomMapPage';
 import ServicesPage from './features/services/ServicesPage';
 import { AppLayout } from './layouts/AppLayout';
 import { landlordNav, tenantNav, type NavItem } from './navigation';
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'contracts', element: <ContractsPage /> },
       { path: 'rooms/:id', element: <RoomDetailPage /> },
+      { path: 'room-map', element: <RoomMapPage /> },
       { path: 'services', element: <ServicesPage /> },
       { path: 'meter-readings', element: <MeterReadingsPage /> },
       { path: 'invoices', element: <InvoicesPage /> },
