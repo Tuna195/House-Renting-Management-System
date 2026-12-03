@@ -19,6 +19,9 @@ import DashboardPage from './pages/DashboardPage';
 import NotFoundPage from './pages/NotFoundPage';
 import TenantHomePage from './pages/TenantHomePage';
 
+import TenantContractPage from './features/portal/PortalContractPage';
+import PortalInvoiceDetailPage from './features/portal/PortalInvoiceDetailPage';
+import PortalInvoicesPage from './features/portal/PortalInvoicesPage';
 import TenantMaintenancePage from './features/portal/MaintenancePage';
 import LandlordMaintenancePage from './features/maintenance/MaintenancePage';
 
@@ -66,6 +69,9 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <TenantHomePage /> },
+      { path: 'invoices', element: <PortalInvoicesPage /> },
+      { path: 'invoices/:id', element: <PortalInvoiceDetailPage /> },
+      { path: 'contract', element: <TenantContractPage /> },
       { path: 'maintenance', element: <TenantMaintenancePage /> },
       ...comingSoonRoutes(tenantNav),
     ],
