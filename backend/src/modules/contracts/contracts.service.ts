@@ -23,6 +23,29 @@ export function listContracts(ownerId: number, query: ListContractsQuery) {
   });
 }
 
+export async function getContract(ownerId: number, id: number) {
+  const contract = await prisma.contract.findFirst({
+    where: { id, room: { building: { ownerId } } },
+    include: {
+      room: {
+        select: {
+          id: true,
+          name: true,
+          buildingId: true,
+          maxOccupants: true,
+          building: { select: { id: true, name: true } },
+        },
+      },
+      tenants: {
+        include: { tenant: { select: { id: true, fullName: true, phone: true } } },
+      },
+      services: { include: { service: true } },
+    },
+  });
+  if (!contract) throw notFound('Hợp đồng');
+  return contract;
+}
+
 export async function createContract(ownerId: number, input: CreateContractInput) {
   return await prisma.$transaction(async (tx) => {
     // 1. Kiểm tra phòng có tồn tại, thuộc quyền sở hữu và đang VACANT không
@@ -120,36 +143,93 @@ export async function createContract(ownerId: number, input: CreateContractInput
 
 export async function updateContract(ownerId: number, id: number, input: UpdateContractInput) {
   return await prisma.$transaction(async (tx) => {
-    // 1. Kiểm tra hợp đồng tồn tại và thuộc quyền
     const contract = await tx.contract.findFirst({
       where: { id, room: { building: { ownerId } } },
+      include: {
+        room: { select: { buildingId: true, maxOccupants: true } },
+        tenants: { select: { tenantId: true, isPrimary: true } },
+        services: { select: { serviceId: true, service: { select: { buildingId: true } } } },
+      },
     });
     if (!contract) throw notFound('Hợp đồng');
-    if (input.endDate && input.endDate < contract.startDate) {
+    const startDate = input.startDate ?? contract.startDate;
+    const endDate = input.endDate !== undefined ? input.endDate : contract.endDate;
+    if (endDate && endDate < startDate) {
       throw new AppError(400, 'Ngày kết thúc phải từ ngày bắt đầu trở đi');
     }
 
-    // 2. Nếu có cập nhật dịch vụ, xử lý xóa cũ tạo mới (hoặc update tùy logic)
-    // Ở đây dùng cách đơn giản: Xóa hết dịch vụ cũ, tạo lại dịch vụ mới nếu có gửi lên
-    if (input.services) {
-      await tx.contractService.deleteMany({ where: { contractId: id } });
-      await tx.contractService.createMany({
-        data: input.services.map((s) => ({
+    if (input.tenantIds !== undefined || input.primaryTenantId !== undefined) {
+      const tenantIds = input.tenantIds ?? contract.tenants.map(({ tenantId }) => tenantId);
+      if (tenantIds.length === 0) throw new AppError(400, 'Cần ít nhất 1 người ở');
+      if (tenantIds.length > contract.room.maxOccupants) {
+        throw new AppError(400, `Phòng này chỉ cho phép tối đa ${contract.room.maxOccupants} người`);
+      }
+
+      const validTenants = await tx.tenant.count({ where: { id: { in: tenantIds }, ownerId } });
+      if (validTenants !== tenantIds.length) {
+        throw new AppError(400, 'Một hoặc nhiều khách thuê không hợp lệ hoặc không thuộc quyền quản lý của bạn');
+      }
+
+      const currentPrimaryId = contract.tenants.find(({ isPrimary }) => isPrimary)?.tenantId;
+      const primaryTenantId = input.primaryTenantId
+        ?? (currentPrimaryId && tenantIds.includes(currentPrimaryId) ? currentPrimaryId : tenantIds[0]);
+      if (!tenantIds.includes(primaryTenantId)) {
+        throw new AppError(400, 'Người đại diện phải nằm trong danh sách người ở');
+      }
+
+      await tx.contractTenant.deleteMany({ where: { contractId: id } });
+      await tx.contractTenant.createMany({
+        data: tenantIds.map((tenantId) => ({
           contractId: id,
-          serviceId: s.serviceId,
-          quantity: s.quantity,
+          tenantId,
+          isPrimary: tenantId === primaryTenantId,
         })),
       });
     }
 
-    // 3. Cập nhật thông tin cơ bản của hợp đồng
+    if (input.services) {
+      const currentServices = new Map(
+        contract.services.map(({ serviceId, service }) => [serviceId, service.buildingId]),
+      );
+      const newServiceIds = input.services
+        .filter(({ serviceId }) => !currentServices.has(serviceId))
+        .map(({ serviceId }) => serviceId);
+      const validNewServices = newServiceIds.length === 0
+        ? 0
+        : await tx.service.count({
+            where: {
+              id: { in: newServiceIds },
+              buildingId: contract.room.buildingId,
+              isActive: true,
+            },
+          });
+      const invalidExistingService = input.services.some(({ serviceId }) => {
+        const buildingId = currentServices.get(serviceId);
+        return buildingId !== undefined && buildingId !== contract.room.buildingId;
+      });
+      if (validNewServices !== newServiceIds.length || invalidExistingService) {
+        throw new AppError(400, 'Một hoặc nhiều dịch vụ không hoạt động hoặc không thuộc tòa nhà của hợp đồng');
+      }
+
+      await tx.contractService.deleteMany({ where: { contractId: id } });
+      if (input.services.length > 0) {
+        await tx.contractService.createMany({
+          data: input.services.map((service) => ({
+            contractId: id,
+            serviceId: service.serviceId,
+            quantity: service.quantity,
+          })),
+        });
+      }
+    }
+
     return tx.contract.update({
       where: { id },
       data: {
-        endDate: input.endDate,
-        rentPrice: input.rentPrice,
-        deposit: input.deposit,
-        // Không cập nhật roomId hay tenants ở đây
+        ...(input.startDate !== undefined && { startDate: input.startDate }),
+        ...(input.endDate !== undefined && { endDate: input.endDate }),
+        ...(input.rentPrice !== undefined && { rentPrice: input.rentPrice }),
+        ...(input.deposit !== undefined && { deposit: input.deposit }),
       },
     });
   });

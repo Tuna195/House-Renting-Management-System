@@ -34,7 +34,7 @@ export const createContractBaseSchema = z.object({
     .default([]),
 });
 
-const validateDateRange = (data: { startDate?: Date; endDate?: Date }) =>
+const validateDateRange = (data: { startDate?: Date; endDate?: Date | null }) =>
   !data.startDate || !data.endDate || data.endDate >= data.startDate;
 
 const dateRangeError = {
@@ -59,7 +59,9 @@ export const createContractSchema = createContractBaseSchema
   .refine(validateDateRange, dateRangeError);
 
 export const updateContractSchema = createContractBaseSchema
+  .omit({ roomId: true })
   .partial()
+  .extend({ endDate: z.coerce.date().nullable().optional() })
   .refine((data) => !data.primaryTenantId || !data.tenantIds || data.tenantIds.includes(data.primaryTenantId), {
     message: 'Người đại diện phải nằm trong danh sách người ở',
     path: ['primaryTenantId'],

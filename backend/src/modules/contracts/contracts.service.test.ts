@@ -16,6 +16,7 @@ const record = {
   startDate: new Date('2026-01-01T00:00:00Z'),
   room: { buildingId: 3, maxOccupants: 2 },
   tenants: [{ tenantId: 10, isPrimary: true }, { tenantId: 11, isPrimary: false }],
+  services: [],
 };
 
 beforeEach(() => {
@@ -73,6 +74,17 @@ it('retains the current representative when other residents are changed', async 
     data: [
       { contractId: 8, tenantId: 10, isPrimary: true },
       { contractId: 8, tenantId: 12, isPrimary: false },
+    ],
+  });
+});
+
+it('changes the representative without changing the resident list', async () => {
+  db.tenant.count.mockResolvedValue(2);
+  await updateContract(22, 8, { primaryTenantId: 11 });
+  expect(db.contractTenant.createMany).toHaveBeenCalledWith({
+    data: [
+      { contractId: 8, tenantId: 10, isPrimary: false },
+      { contractId: 8, tenantId: 11, isPrimary: true },
     ],
   });
 });

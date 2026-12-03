@@ -9,6 +9,7 @@ import RoomsPage from './features/rooms/RoomsPage';
 import InvoicesPage from './features/invoices/InvoicesPage';
 import InvoiceDetailPage from './features/invoices/InvoiceDetailPage';
 import ContractsPage from './features/contracts/ContractsPage';
+import ContractDetailPage from './features/contracts/ContractDetailPage';
 import RoomDetailPage from './features/rooms/RoomDetailPage';
 import RoomMapPage from './features/rooms/RoomMapPage';
 import ServicesPage from './features/services/ServicesPage';
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
       { path: 'tenants', element: <TenantsPage /> },
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'contracts', element: <ContractsPage /> },
+      { path: 'contracts/:id', element: <ContractDetailPage /> },
       { path: 'rooms/:id', element: <RoomDetailPage /> },
       { path: 'room-map', element: <RoomMapPage /> },
       { path: 'services', element: <ServicesPage /> },

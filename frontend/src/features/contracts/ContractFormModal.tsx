@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { roomsApi } from '../../api/rooms';
 import { servicesApi } from '../../api/services';
 import { tenantsApi } from '../../api/tenants';
-import type { ContractInput, Room, Service, Tenant } from '../../types';
+import type { ContractDetail, ContractInput, Room, Service, Tenant } from '../../types';
 import { getErrorMessage } from '../../api/client';
 import { formatVND } from '../../utils/format';
 
@@ -24,8 +24,9 @@ interface ContractFormValues {
 interface Props {
   open: boolean;
   submitting: boolean;
+  contract?: ContractDetail;
   onCancel: () => void;
-  onSubmit: (values: ContractInput) => void;
+  onSubmit: (values: Omit<ContractInput, 'endDate'> & { endDate?: string | null }) => void;
 }
 
 const EMPTY_TENANT_IDS: number[] = [];
@@ -37,7 +38,7 @@ const SERVICE_UNIT_LABEL: Record<Service['unit'], string> = {
   PER_QUANTITY: 'Số lượng',
 };
 
-export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Props) {
+export function ContractFormModal({ open, submitting, contract, onCancel, onSubmit }: Props) {
   const [form] = Form.useForm<ContractFormValues>();
   const roomId = Form.useWatch('roomId', form);
   const tenantIds = Form.useWatch('tenantIds', form) ?? EMPTY_TENANT_IDS;
@@ -46,7 +47,7 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
   const roomsQuery = useQuery({
     queryKey: ['rooms', 'VACANT'],
     queryFn: () => roomsApi.list({ status: 'VACANT' }),
-    enabled: open,
+    enabled: open && !contract,
   });
   const tenantsQuery = useQuery({
     queryKey: ['tenants'],
@@ -56,7 +57,14 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
 
   const rooms = roomsQuery.data ?? [];
   const tenants = tenantsQuery.data ?? [];
-  const selectedRoom = rooms.find((room) => room.id === roomId);
+  const selectedRoom = contract
+    ? {
+        id: contract.roomId,
+        buildingId: contract.room.buildingId,
+        maxOccupants: contract.room.maxOccupants,
+        name: contract.room.name,
+      }
+    : rooms.find((room) => room.id === roomId);
   const servicesQuery = useQuery({
     queryKey: ['services', selectedRoom?.buildingId],
     queryFn: () => servicesApi.list(selectedRoom!.buildingId),
@@ -66,11 +74,38 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
   useEffect(() => {
     if (!open) return;
     form.resetFields();
-    form.setFieldsValue({ deposit: 0 });
-  }, [open, form]);
+    if (!contract) {
+      form.setFieldsValue({ deposit: 0 });
+      return;
+    }
+
+    form.setFieldsValue({
+      roomId: contract.roomId,
+      startDate: dayjs(contract.startDate),
+      endDate: contract.endDate ? dayjs(contract.endDate) : null,
+      rentPrice: contract.rentPrice,
+      deposit: contract.deposit,
+      tenantIds: (contract.tenants ?? []).map(({ tenantId }) => tenantId),
+      primaryTenantId: contract.tenants?.find(({ isPrimary }) => isPrimary)?.tenantId,
+      selectedServiceIds: (contract.services ?? []).map(({ serviceId }) => serviceId),
+      serviceQuantities: Object.fromEntries(
+        (contract.services ?? []).map(({ serviceId, quantity }) => [serviceId, quantity]),
+      ),
+    });
+  }, [open, contract, form]);
 
   useEffect(() => {
     if (!selectedRoom || !servicesQuery.isSuccess) return;
+    if (contract) {
+      form.setFieldsValue({
+        selectedServiceIds: (contract.services ?? []).map(({ serviceId }) => serviceId),
+        serviceQuantities: Object.fromEntries(
+          (contract.services ?? []).map(({ serviceId, quantity }) => [serviceId, quantity]),
+        ),
+      });
+      return;
+    }
+
     const activeServices = (servicesQuery.data ?? []).filter((service) => service.isActive);
     form.setFieldsValue({
       selectedServiceIds: activeServices.map((service) => service.id),
@@ -78,7 +113,7 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
         activeServices.filter((service) => service.unit === 'PER_QUANTITY').map((service) => [service.id, 1]),
       ),
     });
-  }, [roomId, selectedRoom?.buildingId, servicesQuery.data, servicesQuery.isSuccess, form]);
+  }, [roomId, selectedRoom?.buildingId, servicesQuery.data, servicesQuery.isSuccess, contract, form]);
 
   useEffect(() => {
     const primaryTenantId = form.getFieldValue('primaryTenantId');
@@ -101,22 +136,33 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
     onSubmit({
       ...contractValues,
       startDate: startDate.format('YYYY-MM-DD'),
-      ...(endDate && { endDate: endDate.format('YYYY-MM-DD') }),
+      ...(contract ? { endDate: endDate ? endDate.format('YYYY-MM-DD') : null } : endDate && { endDate: endDate.format('YYYY-MM-DD') }),
       services,
     });
   };
 
   const selectedTenants = tenants.filter((tenant) => tenantIds.includes(tenant.id));
-  const services = (servicesQuery.data ?? []).filter((service) => service.isActive);
-  const hasOptionLoadError = roomsQuery.isError || tenantsQuery.isError || servicesQuery.isError;
+  const contractServiceIds = new Set((contract?.services ?? []).map(({ serviceId }) => serviceId));
+  const services = (servicesQuery.data ?? []).filter((service) => service.isActive || contractServiceIds.has(service.id));
+  const optionError = (!contract && roomsQuery.isError)
+    ? roomsQuery.error
+    : tenantsQuery.isError
+      ? tenantsQuery.error
+      : servicesQuery.isError
+        ? servicesQuery.error
+        : null;
+  const hasOptionLoadError = optionError !== null;
 
   return (
     <Modal
       open={open}
-      title="Thêm hợp đồng"
+      title={contract ? 'Chỉnh sửa hợp đồng' : 'Thêm hợp đồng'}
       okText="Lưu"
       cancelText="Hủy"
       confirmLoading={submitting}
+      okButtonProps={{
+        disabled: hasOptionLoadError || tenantsQuery.isLoading || Boolean(selectedRoom && !servicesQuery.isSuccess),
+      }}
       onCancel={onCancel}
       onOk={() => form.submit()}
       forceRender
@@ -126,7 +172,7 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
         <Alert
           type="error"
           showIcon
-          message={getErrorMessage(roomsQuery.error ?? tenantsQuery.error ?? servicesQuery.error)}
+          message={getErrorMessage(optionError)}
           style={{ marginBottom: 16 }}
         />
       )}
@@ -137,26 +183,33 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
         requiredMark="optional"
         initialValues={{ deposit: 0 }}
       >
-        <Form.Item name="roomId" label="Phòng trống" rules={[{ required: true, message: 'Vui lòng chọn phòng' }]}>
-          <Select
-            showSearch
-            loading={roomsQuery.isLoading}
-            placeholder="Chọn phòng đang trống"
-            optionFilterProp="label"
-            options={rooms.map((room: Room) => ({
-              value: room.id,
-              label: `${room.building?.name ?? 'Tòa nhà'} - ${room.name}`,
-            }))}
-            onChange={(value: number) => {
-              const room = rooms.find((item) => item.id === value);
-              form.setFieldsValue({
-                rentPrice: room?.baseRent,
-                selectedServiceIds: [],
-                serviceQuantities: {},
-              });
-            }}
-          />
-        </Form.Item>
+        {contract ? (
+          <>
+            <Form.Item name="roomId" hidden><InputNumber /></Form.Item>
+            <Form.Item label="Phòng">{contract.room.building?.name} — {contract.room.name}</Form.Item>
+          </>
+        ) : (
+          <Form.Item name="roomId" label="Phòng trống" rules={[{ required: true, message: 'Vui lòng chọn phòng' }]}>
+            <Select
+              showSearch
+              loading={roomsQuery.isLoading}
+              placeholder="Chọn phòng đang trống"
+              optionFilterProp="label"
+              options={rooms.map((room: Room) => ({
+                value: room.id,
+                label: `${room.building?.name ?? 'Tòa nhà'} - ${room.name}`,
+              }))}
+              onChange={(value: number) => {
+                const room = rooms.find((item) => item.id === value);
+                form.setFieldsValue({
+                  rentPrice: room?.baseRent,
+                  selectedServiceIds: [],
+                  serviceQuantities: {},
+                });
+              }}
+            />
+          </Form.Item>
+        )}
 
         <Form.Item
           name="tenantIds"
@@ -264,6 +317,7 @@ export function ContractFormModal({ open, submitting, onCancel, onSubmit }: Prop
                 {services.map((service) => (
                   <Checkbox key={service.id} value={service.id}>
                     {service.name} — {formatVND(service.price)}/{SERVICE_UNIT_LABEL[service.unit]}
+                    {!service.isActive && ' (đã ngừng áp dụng)'}
                   </Checkbox>
                 ))}
               </Checkbox.Group>

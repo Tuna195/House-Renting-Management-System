@@ -12,6 +12,10 @@ export async function list(req: Request, res: Response) {
   res.json(await service.listContracts(currentUser(req).id, query.data));
 }
 
+export async function getOne(req: Request, res: Response) {
+  res.json(await service.getContract(currentUser(req).id, parseId(req.params.id)));
+}
+
 export async function create(req: Request, res: Response) {
   const query = createContractSchema.safeParse(req.body);
   if (!query.success) {

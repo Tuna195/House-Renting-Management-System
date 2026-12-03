@@ -10,6 +10,7 @@ const router = Router();
 router.use(requireAuth, requireRole('LANDLORD'));
 
 router.get('/', controller.list); //                                      GET    /api/contracts
+router.get('/:id', controller.getOne); //                                GET    /api/contracts/1
 router.post('/', validateBody(createContractSchema), controller.create); //  POST   /api/contracts
 router.post('/:id/end', validateBody(endContractSchema), controller.end); //  POST   /api/contracts/1/end
 router.patch('/:id', validateBody(updateContractSchema), controller.update); // PATCH  /api/contracts/1

@@ -150,9 +150,17 @@ export interface Contract {
   rentPrice: number;
   deposit: number;
   status: ContractStatus;
-  room?: Pick<Room, 'id' | 'name'> & { building?: Pick<Building, 'id' | 'name'> };
+  room?: Pick<Room, 'id' | 'name'> & {
+    buildingId?: number;
+    maxOccupants?: number;
+    building?: Pick<Building, 'id' | 'name'>;
+  };
   tenants?: ContractTenant[];
   services?: ContractService[];
+}
+
+export interface ContractDetail extends Contract {
+  room: NonNullable<Contract['room']> & Pick<Room, 'buildingId' | 'maxOccupants'>;
 }
 
 /** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
@@ -166,6 +174,8 @@ export interface ContractInput {
   primaryTenantId: number;
   services: { serviceId: number; quantity: number }[];
 }
+
+export type ContractUpdateInput = Partial<Omit<ContractInput, 'roomId' | 'endDate'>> & { endDate?: string | null };
 
 export interface MeterReading {
   id: number;
