@@ -19,20 +19,21 @@ export interface NavItem {
   path: string;
   label: string;
   icon: ReactNode;
+  group?: string;
   owner?: string;
   week?: number;
 }
 
 export const landlordNav: NavItem[] = [
   { path: '/', label: 'Tổng quan', icon: <DashboardOutlined /> },
-  { path: '/buildings', label: 'Tòa nhà', icon: <BankOutlined /> },
-  { path: '/rooms', label: 'Phòng', icon: <HomeOutlined /> },
-  { path: '/services', label: 'Dịch vụ', icon: <AppstoreOutlined /> },
-  { path: '/tenants', label: 'Khách thuê', icon: <TeamOutlined /> },
-  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined /> },
-  { path: '/meter-readings', label: 'Chỉ số điện nước', icon: <ThunderboltOutlined />, owner: 'TV3', week: 4 },
-  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined /> },
-  { path: '/maintenance', label: 'Sự cố', icon: <ToolOutlined /> },
+  { path: '/buildings', label: 'Tòa nhà', icon: <BankOutlined />, group: 'Quản lý cho thuê' },
+  { path: '/rooms', label: 'Phòng', icon: <HomeOutlined />, group: 'Quản lý cho thuê' },
+  { path: '/tenants', label: 'Khách thuê', icon: <TeamOutlined />, group: 'Quản lý cho thuê' },
+  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined />, group: 'Quản lý cho thuê' },
+  { path: '/services', label: 'Dịch vụ', icon: <AppstoreOutlined />, group: 'Quản lý cho thuê' },
+  { path: '/meter-readings', label: 'Ghi chỉ số điện nước', icon: <ThunderboltOutlined />, group: 'Thu tiền hằng tháng' },
+  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined />, group: 'Thu tiền hằng tháng' },
+  { path: '/maintenance', label: 'Xử lý sự cố', icon: <ToolOutlined />, group: 'Vận hành' },
 ];
 
 export const tenantNav: NavItem[] = [

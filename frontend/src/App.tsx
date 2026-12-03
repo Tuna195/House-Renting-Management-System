@@ -19,7 +19,13 @@ const queryClient = new QueryClient({
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#1677ff', borderRadius: 8 } }}>
+      <ConfigProvider locale={viVN} theme={{ token: {
+        colorPrimary: '#1677ff',
+        colorLink: '#0958d9',
+        colorLinkHover: '#003eb3',
+        colorTextDescription: 'rgba(0, 0, 0, 0.65)',
+        borderRadius: 8,
+      } }}>
         <AntApp>
           <AuthProvider>
             <RouterProvider router={router} />

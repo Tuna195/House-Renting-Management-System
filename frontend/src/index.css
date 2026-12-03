@@ -7,3 +7,243 @@ body {
   background: #f5f5f5;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
+
+.app-brand {
+  padding: 20px 20px 12px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.app-mobile-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: auto;
+  min-width: 0;
+}
+
+.app-content {
+  width: 100%;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+}
+
+.page-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.page-heading > div:first-child {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+
+.page-heading h1.ant-typography {
+  font-size: clamp(24px, 3vw, 32px);
+  margin: 0 0 4px;
+}
+
+.page-heading .ant-typography:last-child {
+  margin-block-end: 0;
+}
+
+.page-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.page-action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.building-card-details {
+  display: grid;
+  gap: 5px;
+}
+
+.building-card-actions {
+  padding-inline: 12px;
+  text-align: start;
+}
+
+.pricing-preview.ant-card {
+  background: var(--ant-color-fill-alter, #fafafa);
+}
+
+.pricing-mode.ant-segmented .ant-segmented-item-label {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding-block: 4px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.form-section-title.ant-typography {
+  font-size: 16px;
+}
+
+.dashboard-guides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+
+.ant-card-head-title > h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.task-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding-inline-start: 24px;
+}
+
+.task-list a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.task-list p {
+  margin: 3px 0 0;
+}
+
+.task-list--plain {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.field-row > div {
+  flex: 1 1 155px;
+  max-width: 238px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.field-row label {
+  font-weight: 600;
+}
+
+.field-row :is(.ant-select, .ant-picker) {
+  width: 100%;
+}
+
+.reading-room-grid,
+.building-list {
+  display: grid;
+  gap: 10px;
+}
+
+.reading-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.reading-field-label {
+  display: block;
+  margin-block-end: 4px;
+  font-weight: 600;
+}
+
+.reading-input.ant-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-input.ant-input[disabled] {
+  color: #595959;
+}
+
+.reading-field-error {
+  display: block;
+  margin-top: 4px;
+  color: var(--ant-color-error-text, #cf1322);
+  line-height: 1.35;
+  text-align: left;
+}
+
+.reading-room-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.reading-consumption {
+  padding-top: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.reading-table .ant-table-tbody > tr > td {
+  vertical-align: top;
+}
+
+.reading-table .ant-table-thead > tr:first-child > th.reading-group--electric {
+  background: #fffbe6;
+  text-align: center;
+}
+
+.reading-table .ant-table-thead > tr:first-child > th.reading-group--water {
+  background: #e6f4ff;
+  text-align: center;
+}
+
+.reading-table .ant-table-cell.reading-group-start {
+  border-inline-start: 2px solid #d9d9d9;
+}
+
+.reading-table .reading-row--locked > td {
+  background: #fafafa;
+}
+
+.reading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+@media (max-width: 575px) {
+  .field-row > div {
+    max-width: none;
+  }
+
+  .app-mobile-nav .ant-btn,
+  .page-action-link,
+  .page-heading-actions .ant-btn,
+  .reading-actions .ant-btn {
+    min-height: 40px;
+  }
+}

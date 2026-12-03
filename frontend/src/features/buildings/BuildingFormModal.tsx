@@ -1,4 +1,4 @@
-import { Form, Input, InputNumber, Modal, Radio } from 'antd';
+import { Divider, Form, Input, InputNumber, Modal, Radio, Typography } from 'antd';
 import { useEffect } from 'react';
 import type { Building, BuildingInput } from '../../types';
 import { moneyFormatter, moneyParser } from '../../utils/format';
@@ -13,6 +13,7 @@ interface Props {
 
 export function BuildingFormModal({ open, initialValues, submitting, onCancel, onSubmit }: Props) {
   const [form] = Form.useForm<BuildingInput>();
+  const waterBillingType = Form.useWatch('waterBillingType', form);
 
   // Mỗi lần mở modal: đổ dữ liệu cũ (khi sửa) hoặc giá trị mặc định (khi thêm)
   useEffect(() => {
@@ -37,6 +38,7 @@ export function BuildingFormModal({ open, initialValues, submitting, onCancel, o
       forceRender
     >
       <Form form={form} layout="vertical" onFinish={onSubmit} requiredMark="optional">
+        <Typography.Title level={2} className="form-section-title">Thông tin tòa nhà</Typography.Title>
         <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên' }]}>
           <Input placeholder="VD: Nhà trọ Bách Khoa" />
         </Form.Item>
@@ -46,6 +48,11 @@ export function BuildingFormModal({ open, initialValues, submitting, onCancel, o
         <Form.Item name="description" label="Mô tả">
           <Input.TextArea rows={2} />
         </Form.Item>
+        <Divider />
+        <Typography.Title level={2} className="form-section-title">Thông tin tính hóa đơn</Typography.Title>
+        <Typography.Paragraph type="secondary">
+          Đặt đơn giá cho cả tòa nhà. Để thiết lập giá điện theo bậc, mở Tùy chỉnh giá điện nước từ danh sách tòa nhà.
+        </Typography.Paragraph>
         <Form.Item name="electricityPrice" label="Giá điện (đ/kWh)" rules={[{ required: true, message: 'Nhập giá điện' }]}>
           <InputNumber min={0} step={100} style={{ width: '100%' }} formatter={moneyFormatter} parser={moneyParser} />
         </Form.Item>
@@ -57,7 +64,8 @@ export function BuildingFormModal({ open, initialValues, submitting, onCancel, o
             ]}
           />
         </Form.Item>
-        <Form.Item name="waterPrice" label="Giá nước (đ)" rules={[{ required: true, message: 'Nhập giá nước' }]}>
+        <Form.Item name="waterPrice" label={waterBillingType === 'PER_PERSON' ? 'Giá nước (đ/người/tháng)' : 'Giá nước (đ/m³)'}
+          rules={[{ required: true, message: 'Nhập giá nước' }]}>
           <InputNumber min={0} step={1000} style={{ width: '100%' }} formatter={moneyFormatter} parser={moneyParser} />
         </Form.Item>
         <Form.Item name="invoiceDueDay" label="Hạn đóng tiền (ngày trong tháng)">
