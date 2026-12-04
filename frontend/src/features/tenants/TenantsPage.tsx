@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { tenantsApi } from '../../api/tenants';
+import { PageHeading } from '../../components/PageHeading';
 import type { Tenant, TenantInput } from '../../types';
 import { CreateAccountModal } from './CreateAccountModal';
 import { TenantFormModal } from './TenantFormModal';
+import { compareText } from '../../utils/table';
 
 const QUERY_KEY = ['tenants'];
 
@@ -69,6 +72,7 @@ export default function TenantsPage() {
     {
       title: 'Họ tên',
       dataIndex: 'fullName',
+      sorter: (a, b) => compareText(a.fullName, b.fullName),
       render: (name: string, tenant) => (
         <>
           <b>{name}</b>
@@ -76,6 +80,17 @@ export default function TenantsPage() {
           <small>{tenant.phone}</small>
         </>
       ),
+    },
+    {
+      title: 'Phòng',
+      dataIndex: 'currentRoom',
+      sorter: (a, b) => compareText(a.currentRoom?.name, b.currentRoom?.name),
+      render: (_, tenant) =>
+        tenant.currentRoom ? (
+          <Link to={`/rooms/${tenant.currentRoom.id}`}>{tenant.currentRoom.name}</Link>
+        ) : (
+          <Tag>Chưa ở</Tag>
+        ),
     },
     {
       title: 'CCCD',
@@ -86,6 +101,7 @@ export default function TenantsPage() {
     {
       title: 'Quê quán',
       dataIndex: 'hometown',
+      sorter: (a, b) => compareText(a.hometown, b.hometown),
       render: (hometown: string | null) => hometown || '—',
     },
     {
@@ -96,6 +112,7 @@ export default function TenantsPage() {
     {
       title: 'Tài khoản',
       align: 'center',
+      sorter: (a, b) => Number(!!a.userId) - Number(!!b.userId),
       render: (_, tenant) => (tenant.userId ? <Tag color="green">Đã cấp</Tag> : <Tag color="default">Chưa cấp</Tag>),
     },
     {
@@ -120,13 +137,13 @@ export default function TenantsPage() {
   ];
 
   return (
-    <Card
-      title="Khách thuê"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Khách thuê" description="Lưu thông tin liên hệ và tạo tài khoản cho khách để họ truy cập cổng khách thuê." />
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Input.Search
             allowClear
-            placeholder="Tìm tên hoặc số điện thoại"
+            placeholder="Tìm tên, số điện thoại hoặc phòng"
             value={searchText}
             onChange={(event) => {
               setSearchText(event.target.value);
@@ -139,40 +156,39 @@ export default function TenantsPage() {
             Thêm khách thuê
           </Button>
         </Space>
-      }
-    >
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          message={getErrorMessage(error)}
-          action={
-            <Button size="small" onClick={() => void refetch()}>
-              Thử lại
-            </Button>
-          }
-          style={{ marginBottom: 16 }}
+        {isError && (
+          <Alert
+            type="error"
+            showIcon
+            message={getErrorMessage(error)}
+            action={
+              <Button size="small" onClick={() => void refetch()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 900 }} />
+
+        <TenantFormModal
+          open={editing !== null}
+          initialValues={editing && editing !== 'new' ? editing : undefined}
+          submitting={saveMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(values) => saveMutation.mutate(values)}
         />
-      )}
-      <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 900 }} />
 
-      <TenantFormModal
-        open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
-        submitting={saveMutation.isPending}
-        onCancel={() => setEditing(null)}
-        onSubmit={(values) => saveMutation.mutate(values)}
-      />
-
-      <CreateAccountModal
-        open={accountTenant !== null}
-        tenant={accountTenant}
-        submitting={accountMutation.isPending}
-        onCancel={() => setAccountTenant(null)}
-        onSubmit={(credentials) => {
-          if (accountTenant) accountMutation.mutate({ tenant: accountTenant, credentials });
-        }}
-      />
-    </Card>
+        <CreateAccountModal
+          open={accountTenant !== null}
+          tenant={accountTenant}
+          submitting={accountMutation.isPending}
+          onCancel={() => setAccountTenant(null)}
+          onSubmit={(credentials) => {
+            if (accountTenant) accountMutation.mutate({ tenant: accountTenant, credentials });
+          }}
+        />
+      </Card>
+    </div>
   );
 }

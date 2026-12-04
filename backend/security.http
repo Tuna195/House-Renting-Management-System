@@ -1,0 +1,194 @@
+# Run only against a disposable local demo database. IDs below are Owner A's seed IDs.
+# Register Owner B once, then the login request supplies a separate token.
+@baseUrl = http://localhost:4000/api
+@ownerAEmail = chunha@demo.vn
+@ownerAPassword = 123456
+@ownerBEmail = chunha-b@demo.vn
+@ownerBPassword = 123456
+@tenantEmail = khach@demo.vn
+@tenantPassword = 123456
+@buildingIdA = 1
+@roomIdA = 1
+@serviceIdA = 1
+@tenantIdA = 1
+@contractIdA = 1
+@invoiceIdA = 1
+@maintenanceIdA = 1
+@notificationIdA = 1
+
+### Owner A token
+# @name loginA
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{ownerAEmail}}", "password": "{{ownerAPassword}}" }
+
+@ownerAToken = {{loginA.response.body.token}}
+
+### Owner B registration (run once; an existing account can be logged in below)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{ "email": "{{ownerBEmail}}", "password": "{{ownerBPassword}}", "fullName": "Chủ nhà B" }
+
+### Owner B token
+# @name loginB
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{ownerBEmail}}", "password": "{{ownerBPassword}}" }
+
+@ownerBToken = {{loginB.response.body.token}}
+
+### Tenant token
+# @name loginTenant
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{tenantEmail}}", "password": "{{tenantPassword}}" }
+
+@tenantToken = {{loginTenant.response.body.token}}
+
+### Missing token → 401
+GET {{baseUrl}}/contracts/{{contractIdA}}
+
+### Tenant token calling landlord API → 403
+GET {{baseUrl}}/contracts/{{contractIdA}}
+Authorization: Bearer {{tenantToken}}
+
+### Owner B: resource IDs belonging to Owner A must return 404
+GET {{baseUrl}}/buildings/{{buildingIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+PATCH {{baseUrl}}/buildings/{{buildingIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "name": "Unauthorized" }
+
+DELETE {{baseUrl}}/buildings/{{buildingIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+GET {{baseUrl}}/rooms/{{roomIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+POST {{baseUrl}}/rooms
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "buildingId": {{buildingIdA}}, "name": "Unauthorized", "baseRent": 1 }
+
+PATCH {{baseUrl}}/rooms/{{roomIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "baseRent": 1 }
+
+DELETE {{baseUrl}}/rooms/{{roomIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+GET {{baseUrl}}/services/{{serviceIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+POST {{baseUrl}}/services
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "buildingId": {{buildingIdA}}, "name": "Unauthorized", "price": 1 }
+
+PATCH {{baseUrl}}/services/{{serviceIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "price": 1 }
+
+DELETE {{baseUrl}}/services/{{serviceIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+GET {{baseUrl}}/tenants/{{tenantIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+PATCH {{baseUrl}}/tenants/{{tenantIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "fullName": "Unauthorized" }
+
+DELETE {{baseUrl}}/tenants/{{tenantIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+POST {{baseUrl}}/tenants/{{tenantIdA}}/account
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "email": "unauthorized@example.test", "password": "Tenant2026!", "fullName": "Unauthorized" }
+
+GET {{baseUrl}}/contracts/{{contractIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+PATCH {{baseUrl}}/contracts/{{contractIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "rentPrice": 1 }
+
+POST {{baseUrl}}/contracts/{{contractIdA}}/end
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "endDate": "2026-11-28" }
+
+DELETE {{baseUrl}}/contracts/{{contractIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+POST {{baseUrl}}/contracts
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "roomId": {{roomIdA}}, "startDate": "2026-01-01", "rentPrice": 1, "tenantIds": [{{tenantIdA}}], "primaryTenantId": {{tenantIdA}} }
+
+GET {{baseUrl}}/invoices/{{invoiceIdA}}
+Authorization: Bearer {{ownerBToken}}
+
+GET {{baseUrl}}/meter-readings?buildingId={{buildingIdA}}&period=2026-11
+Authorization: Bearer {{ownerBToken}}
+
+PUT {{baseUrl}}/meter-readings/bulk
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "buildingId": {{buildingIdA}}, "period": "2026-11", "readings": [] }
+
+POST {{baseUrl}}/invoices/generate
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "buildingId": {{buildingIdA}}, "period": "2026-11" }
+
+PATCH {{baseUrl}}/maintenance/{{maintenanceIdA}}
+Authorization: Bearer {{ownerBToken}}
+Content-Type: application/json
+
+{ "status": "DONE" }
+
+POST {{baseUrl}}/notifications/{{notificationIdA}}/read
+Authorization: Bearer {{ownerBToken}}
+
+### Invalid primitive types, negative numbers, and empty values → 400
+POST {{baseUrl}}/buildings
+Authorization: Bearer {{ownerAToken}}
+Content-Type: application/json
+
+{ "name": "", "address": "", "electricityPrice": -1, "waterPrice": 0 }
+
+POST {{baseUrl}}/contracts
+Authorization: Bearer {{ownerAToken}}
+Content-Type: application/json
+
+{ "roomId": "1", "startDate": "2026-11-01", "rentPrice": -1, "deposit": 0, "tenantIds": [], "primaryTenantId": 1 }
+
+POST {{baseUrl}}/contracts
+Authorization: Bearer {{ownerAToken}}
+Content-Type: application/json
+
+{ "roomId": 1, "startDate": "2026-11-01", "rentPrice": 1000000, "deposit": 0, "tenantIds": [1], "primaryTenantId": 1, "services": [{ "serviceId": 1, "quantity": -1 }] }

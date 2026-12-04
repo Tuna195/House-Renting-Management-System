@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { servicesApi } from '../../api/services';
+import { PageHeading } from '../../components/PageHeading';
 import type { Service, ServiceInput } from '../../types';
 import { formatVND } from '../../utils/format';
 import { SERVICE_UNIT } from '../../utils/status';
@@ -137,10 +138,10 @@ export default function ServicesPage() {
   ];
 
   return (
-    <Card
-      title="Dịch vụ"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Dịch vụ" description="Đặt phí theo tòa nhà cho các dịch vụ như Internet hoặc giữ xe, rồi thêm vào hợp đồng." />
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Select
             placeholder="Chọn tòa nhà"
             style={{ minWidth: 180 }}
@@ -159,30 +160,29 @@ export default function ServicesPage() {
             Thêm dịch vụ
           </Button>
         </Space>
-      }
-    >
-      {!loadingBuildings && buildings.length === 0 ? (
-        <Empty description="Chưa có tòa nhà nào. Hãy tạo tòa nhà trước khi thêm dịch vụ." />
-      ) : (
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={data}
-          loading={isLoading}
-          scroll={{ x: 640 }}
-          locale={{ emptyText: <Empty description="Tòa nhà này chưa có dịch vụ" /> }}
-        />
-      )}
+        {!loadingBuildings && buildings.length === 0 ? (
+          <Empty description="Chưa có tòa nhà nào. Hãy tạo tòa nhà trước khi thêm dịch vụ." />
+        ) : (
+          <Table
+            rowKey="id"
+            columns={columns}
+            dataSource={data}
+            loading={isLoading}
+            scroll={{ x: 640 }}
+            locale={{ emptyText: <Empty description="Tòa nhà này chưa có dịch vụ" /> }}
+          />
+        )}
 
-      <ServiceFormModal
-        open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
-        defaultBuildingId={buildingId}
-        buildings={buildings}
-        submitting={saveMutation.isPending}
-        onCancel={() => setEditing(null)}
-        onSubmit={(values) => saveMutation.mutate(values)}
-      />
-    </Card>
+        <ServiceFormModal
+          open={editing !== null}
+          initialValues={editing && editing !== 'new' ? editing : undefined}
+          defaultBuildingId={buildingId}
+          buildings={buildings}
+          submitting={saveMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(values) => saveMutation.mutate(values)}
+        />
+      </Card>
+    </div>
   );
 }

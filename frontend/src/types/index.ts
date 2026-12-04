@@ -19,12 +19,26 @@ export interface AuthResponse {
 
 export type WaterBillingType = 'PER_M3' | 'PER_PERSON';
 
+export interface ElectricityTier {
+  id?: number;
+  upTo: number | null;
+  price: number;
+}
+
+export interface UtilityPricingInput {
+  electricityPrice: number;
+  electricityTiers: { upTo: number | null; price: number }[];
+  waterPrice: number;
+  waterBillingType: WaterBillingType;
+}
+
 export interface Building {
   id: number;
   name: string;
   address: string;
   description: string | null;
   electricityPrice: number;
+  electricityTiers?: ElectricityTier[];
   waterPrice: number;
   waterBillingType: WaterBillingType;
   invoiceDueDay: number;
@@ -53,6 +67,7 @@ export type Tenant = {
   note: string | null;
   createdAt: string;
   updatedAt: string;
+  currentRoom?: { id: number; name: string } | null; // phòng đang ở (GET /tenants)
 };
 
 // Dữ liệu gửi lên khi tạo/sửa (không có id, ownerId, userId, createdAt...)
@@ -76,6 +91,9 @@ export interface Room {
   status: RoomStatus;
   createdAt: string;
   building?: Pick<Building, 'id' | 'name'>;
+  // Chỉ có ở GET /rooms (danh sách): người đại diện HĐ đang hiệu lực, có hóa đơn quá hạn không
+  primaryTenant?: Pick<Tenant, 'id' | 'fullName' | 'phone'> | null;
+  hasOverdueInvoice?: boolean;
 }
 
 export type RoomInput = Pick<Room, 'buildingId' | 'name' | 'baseRent' | 'maxOccupants'> & {
@@ -132,10 +150,32 @@ export interface Contract {
   rentPrice: number;
   deposit: number;
   status: ContractStatus;
-  room?: Pick<Room, 'id' | 'name'> & { building?: Pick<Building, 'id' | 'name'> };
+  room?: Pick<Room, 'id' | 'name'> & {
+    buildingId?: number;
+    maxOccupants?: number;
+    building?: Pick<Building, 'id' | 'name'>;
+  };
   tenants?: ContractTenant[];
   services?: ContractService[];
 }
+
+export interface ContractDetail extends Contract {
+  room: NonNullable<Contract['room']> & Pick<Room, 'buildingId' | 'maxOccupants'>;
+}
+
+/** Dữ liệu gửi lên khi tạo hợp đồng (POST /contracts) */
+export interface ContractInput {
+  roomId: number;
+  startDate: string;
+  endDate?: string;
+  rentPrice: number;
+  deposit: number;
+  tenantIds: number[];
+  primaryTenantId: number;
+  services: { serviceId: number; quantity: number }[];
+}
+
+export type ContractUpdateInput = Partial<Omit<ContractInput, 'roomId' | 'endDate'>> & { endDate?: string | null };
 
 export interface MeterReading {
   id: number;
@@ -277,4 +317,87 @@ export interface ActiveContract {
       address: string;
     };
   };
+}
+
+export interface PortalContractTenant {
+  tenantId: number;
+  isPrimary: boolean;
+  tenant: {
+    id: number;
+    fullName: string;
+    phone: string;
+    email: string | null;
+  };
+}
+
+export interface PortalContractService {
+  serviceId: number;
+  quantity: number;
+  service: {
+    id: number;
+    name: string;
+    price: number;
+    unit: ServiceUnit;
+    isActive: boolean;
+  };
+}
+
+export interface PortalContractDetail {
+  id: number;
+  roomId: number;
+  startDate: string;
+  endDate: string | null;
+  rentPrice: number;
+  deposit: number;
+  status: ContractStatus;
+  room: {
+    id: number;
+    name: string;
+    floor: number | null;
+    area: number | null;
+    maxOccupants: number;
+    building: {
+      id: number;
+      name: string;
+      address: string;
+    };
+  };
+  tenants: PortalContractTenant[];
+  services: PortalContractService[];
+}
+
+export interface PortalMeResponse {
+  user: {
+    id: number;
+    fullName: string;
+    email: string;
+    phone: string | null;
+  };
+  contract: PortalContractDetail | null;
+}
+
+export interface PortalInvoiceSummary {
+  id: number;
+  contractId: number;
+  period: string;
+  status: InvoiceStatus;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  issuedAt: string | null;
+  paymentCode: string;
+  building: { id: number; name: string; address: string };
+  room: { id: number; name: string };
+}
+
+export interface PortalInvoiceDetail extends PortalInvoiceSummary {
+  note: string | null;
+  items: InvoiceItemRow[];
+  payments: {
+    id: number;
+    amount: number;
+    method: 'CASH' | 'BANK_TRANSFER' | 'VIETQR';
+    paidAt: string;
+    note: string | null;
+  }[];
 }

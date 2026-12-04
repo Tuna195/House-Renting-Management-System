@@ -23,7 +23,7 @@ function Grid() {
 
 it('lỗi liên kết input, giữ nguyên số thập phân qua blur và chặn lưu; sửa đúng thì bỏ lỗi', async () => {
   const user = userEvent.setup(); render(<Grid />);
-  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'P1 Điện mới' });
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'P1 Điện cuối kỳ' });
   await user.clear(input); await user.type(input, '1.5'); await user.tab();
   expect(input.value).toBe('1.5');
   expect(input.getAttribute('aria-invalid')).toBe('true');
@@ -37,9 +37,9 @@ it('lỗi liên kết input, giữ nguyên số thập phân qua blur và chặn
 });
 it('Tab/Shift+Tab theo thứ tự ô, bỏ qua phòng khóa; Enter/Shift+Enter giữ cùng cột', async () => {
   const user = userEvent.setup(); render(<Grid />);
-  const first = screen.getByRole('textbox', { name: 'P1 Điện cũ' });
-  const second = screen.getByRole('textbox', { name: 'P1 Điện mới' });
-  const third = screen.getByRole('textbox', { name: 'P3 Điện cũ' });
+  const first = screen.getByRole('textbox', { name: 'P1 Điện đầu kỳ' });
+  const second = screen.getByRole('textbox', { name: 'P1 Điện cuối kỳ' });
+  const third = screen.getByRole('textbox', { name: 'P3 Điện đầu kỳ' });
   first.focus(); await user.tab(); expect(document.activeElement).toBe(second);
   await user.tab(); expect(document.activeElement).toBe(third);
   await user.tab({ shift: true }); expect(document.activeElement).toBe(second);
@@ -50,16 +50,16 @@ it('Tab/Shift+Tab theo thứ tự ô, bỏ qua phòng khóa; Enter/Shift+Enter g
 });
 it('Enter trong IME không chuyển ô và phòng khóa không cho sửa', () => {
   render(<Grid />);
-  const first = screen.getByRole('textbox', { name: 'P1 Điện cũ' });
+  const first = screen.getByRole('textbox', { name: 'P1 Điện đầu kỳ' });
   first.focus(); fireEvent.keyDown(first, { key: 'Enter', isComposing: true });
   expect(document.activeElement).toBe(first);
-  expect(screen.getByRole('textbox', { name: 'P2 Điện mới' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('textbox', { name: 'P2 Điện cuối kỳ' }).hasAttribute('disabled')).toBe(true);
 });
 it('hiển thị lỗi server ngay tại đúng ô khi local validation hợp lệ', () => {
   render(<ReadingInputCell row={{ room: { id: 1, name: 'P1' }, current: null, previous: null,
     locked: false, values: { electricStart: 1, electricEnd: 2 } }} field="electricEnd"
     serverError="Chỉ số không phù hợp" onChange={() => {}} />);
-  const input = screen.getByRole('textbox', { name: 'P1 Điện mới' });
+  const input = screen.getByRole('textbox', { name: 'P1 Điện cuối kỳ' });
   expect(input.getAttribute('aria-invalid')).toBe('true');
   expect(screen.getByText('Chỉ số không phù hợp').id).toBe(input.getAttribute('aria-describedby'));
 });
