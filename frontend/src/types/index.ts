@@ -241,6 +241,26 @@ export interface InvoiceDetail extends InvoiceSummary {
   }[];
 }
 
+export type InvoiceItemInput = Omit<InvoiceItemRow, 'id'>;
+
+export interface UpdateDraftInvoiceInput {
+  items: InvoiceItemInput[];
+  dueDate?: string;
+  note?: string | null;
+}
+
+export interface RecordPaymentInput {
+  amount: number;
+  method: 'CASH' | 'BANK_TRANSFER';
+  paidAt?: string;
+  note?: string;
+}
+
+export interface InvoiceIssueBulkResult {
+  issued: number;
+  invoiceIds: number[];
+}
+
 interface InvoiceContractReference {
   roomId: number;
   roomName: string;

@@ -1,4 +1,3 @@
-import { ThunderboltOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, DatePicker, Grid, Modal, Select, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -54,8 +53,19 @@ function GenerationSummary({ result }: { result: InvoiceGenerationResult }) {
   );
 }
 
+function PaymentProgress({ invoice }: { invoice: InvoiceSummary }) {
+  if (invoice.status === 'DRAFT' || invoice.status === 'CANCELLED') return null;
+  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  return (
+    <div>
+      <small>Đã thu {formatVND(invoice.paidAmount)}</small>
+      {remaining > 0 && <div><Typography.Text type="danger"><small>Còn nợ {formatVND(remaining)}</small></Typography.Text></div>}
+    </div>
+  );
+}
+
 export default function InvoicesPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const [search, setSearch] = useSearchParams();
@@ -70,6 +80,22 @@ export default function InvoicesPage() {
   const buildings = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
   const selectedBuilding = buildings.data?.find(({ id }) => id === buildingId);
   const invoices = useQuery({ queryKey: ['invoices', 'list', filters], queryFn: () => invoicesApi.list(filters) });
+  // Đếm nháp riêng để bộ lọc trạng thái không làm ẩn nút phát hành.
+  const draftFilters = { buildingId, period, status: 'DRAFT' as const };
+  const drafts = useQuery({
+    queryKey: ['invoices', 'list', draftFilters],
+    queryFn: () => invoicesApi.list(draftFilters),
+    enabled: canGenerate,
+  });
+  const draftCount = canGenerate ? drafts.data?.length ?? 0 : 0;
+  const issueBulk = useMutation({
+    mutationFn: invoicesApi.issueBulk,
+    onSuccess: async ({ issued }) => {
+      message.success(`Đã phát hành ${issued} hóa đơn`);
+      await queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    },
+    onError: (error) => message.error(getErrorMessage(error)),
+  });
   const generate = useMutation({
     mutationFn: invoicesApi.generate,
     onSuccess: (result, input) => {
@@ -101,10 +127,11 @@ export default function InvoicesPage() {
       title: 'Tổng tiền',
       dataIndex: 'totalAmount',
       align: 'right',
-      width: screens.md ? 150 : '52%',
+      width: screens.md ? 180 : '52%',
       render: (amount: number, invoice) => (
         <>
           <Typography.Text strong>{formatVND(amount)}</Typography.Text>
+          <PaymentProgress invoice={invoice} />
           {!screens.md && <div><small>Hạn {formatInvoiceDueDate(invoice.dueDate)}</small></div>}
           {!screens.md && <InvoiceStatusTag status={invoice.status} overdue={isInvoiceOverdue(invoice.dueDate)} />}
         </>
@@ -120,11 +147,7 @@ export default function InvoicesPage() {
 
   return (
     <div className="page-stack">
-      <PageHeading title="Hóa đơn" description="Tạo hóa đơn nháp từ tiền thuê, phí dịch vụ và chỉ số điện nước đã lưu. Mở từng hóa đơn để kiểm tra rồi phát hành.">
-        <Link className="page-action-link" to={{ pathname: '/meter-readings', search: billingSearch({ buildingId, period }).toString() }}>
-          <ThunderboltOutlined aria-hidden /> Ghi chỉ số điện nước
-        </Link>
-      </PageHeading>
+      <PageHeading title="Hóa đơn" description="Tạo hóa đơn nháp từ tiền thuê, phí dịch vụ và chỉ số điện nước đã lưu. Mở từng hóa đơn để kiểm tra rồi phát hành." />
       <Card>
         <div className="page-stack">
           <div className="field-row">
@@ -150,6 +173,17 @@ export default function InvoicesPage() {
               onClick={() => {
                 if (buildingId !== undefined && period) generate.mutate({ buildingId, period });
               }}>Tạo hóa đơn kỳ này</Button>
+            <Button disabled={draftCount === 0} loading={issueBulk.isPending}
+              onClick={() => {
+                if (buildingId === undefined || !period) return;
+                modal.confirm({
+                  title: 'Phát hành tất cả hóa đơn nháp?',
+                  content: `${draftCount} hóa đơn nháp của ${selectedBuilding?.name ?? 'tòa nhà'} ${formatPeriod(period).toLowerCase()} sẽ được gửi tới khách thuê.`,
+                  okText: 'Phát hành',
+                  cancelText: 'Để sau',
+                  onOk: () => issueBulk.mutateAsync({ buildingId, period }),
+                });
+              }}>Phát hành tất cả nháp{draftCount > 0 ? ` (${draftCount})` : ''}</Button>
             <Typography.Text id="generate-invoice-hint" type="secondary">
               {canGenerate ? 'Hóa đơn mới sẽ ở trạng thái Nháp.' : generateHint}
             </Typography.Text>
@@ -177,7 +211,7 @@ export default function InvoicesPage() {
       >
         {report && <GenerationSummary result={report.result} />}
         {!!report?.result.missingReadings.length && (
-          <Link to={{ pathname: '/meter-readings', search: billingSearch(report).toString() }}>Ghi chỉ số còn thiếu</Link>
+          <Link className="page-action-link" to={{ pathname: '/meter-readings', search: billingSearch(report).toString() }}>Ghi chỉ số còn thiếu</Link>
         )}
       </Modal>
     </div>

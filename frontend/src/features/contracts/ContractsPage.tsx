@@ -102,6 +102,7 @@ export default function ContractsPage() {
         <Link to={`/contracts/${contract.id}`}>{room?.name ?? `Phòng #${contract.roomId}`}</Link>
       ),
     },
+    { title: 'Tòa nhà', key: 'building', render: (_: unknown, contract) => contract.room?.building?.name ?? '—' },
     { title: 'Bắt đầu', dataIndex: 'startDate', render: (date: string) => formatDate(date) },
     { title: 'Kết thúc', dataIndex: 'endDate', render: (date: string | null) => (date ? formatDate(date) : 'Không thời hạn') },
     { title: 'Giá thuê', dataIndex: 'rentPrice', render: (price: number) => formatVND(price) },
