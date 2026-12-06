@@ -3,7 +3,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { InvoiceItemRow } from '../types';
 import { formatVND } from '../utils/format';
 
-const ITEM_LABELS: Record<InvoiceItemRow['type'], string> = {
+export const ITEM_LABELS: Record<InvoiceItemRow['type'], string> = {
   RENT: 'Tiền phòng',
   ELECTRICITY: 'Tiền điện',
   WATER: 'Tiền nước',

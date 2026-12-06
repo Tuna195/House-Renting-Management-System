@@ -53,8 +53,19 @@ function GenerationSummary({ result }: { result: InvoiceGenerationResult }) {
   );
 }
 
+function PaymentProgress({ invoice }: { invoice: InvoiceSummary }) {
+  if (invoice.status === 'DRAFT' || invoice.status === 'CANCELLED') return null;
+  const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  return (
+    <div>
+      <small>Đã thu {formatVND(invoice.paidAmount)}</small>
+      {remaining > 0 && <div><Typography.Text type="danger"><small>Còn nợ {formatVND(remaining)}</small></Typography.Text></div>}
+    </div>
+  );
+}
+
 export default function InvoicesPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const [search, setSearch] = useSearchParams();
@@ -69,6 +80,22 @@ export default function InvoicesPage() {
   const buildings = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
   const selectedBuilding = buildings.data?.find(({ id }) => id === buildingId);
   const invoices = useQuery({ queryKey: ['invoices', 'list', filters], queryFn: () => invoicesApi.list(filters) });
+  // Đếm nháp riêng để bộ lọc trạng thái không làm ẩn nút phát hành.
+  const draftFilters = { buildingId, period, status: 'DRAFT' as const };
+  const drafts = useQuery({
+    queryKey: ['invoices', 'list', draftFilters],
+    queryFn: () => invoicesApi.list(draftFilters),
+    enabled: canGenerate,
+  });
+  const draftCount = canGenerate ? drafts.data?.length ?? 0 : 0;
+  const issueBulk = useMutation({
+    mutationFn: invoicesApi.issueBulk,
+    onSuccess: async ({ issued }) => {
+      message.success(`Đã phát hành ${issued} hóa đơn`);
+      await queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    },
+    onError: (error) => message.error(getErrorMessage(error)),
+  });
   const generate = useMutation({
     mutationFn: invoicesApi.generate,
     onSuccess: (result, input) => {
@@ -100,10 +127,11 @@ export default function InvoicesPage() {
       title: 'Tổng tiền',
       dataIndex: 'totalAmount',
       align: 'right',
-      width: screens.md ? 150 : '52%',
+      width: screens.md ? 180 : '52%',
       render: (amount: number, invoice) => (
         <>
           <Typography.Text strong>{formatVND(amount)}</Typography.Text>
+          <PaymentProgress invoice={invoice} />
           {!screens.md && <div><small>Hạn {formatInvoiceDueDate(invoice.dueDate)}</small></div>}
           {!screens.md && <InvoiceStatusTag status={invoice.status} overdue={isInvoiceOverdue(invoice.dueDate)} />}
         </>
@@ -145,6 +173,17 @@ export default function InvoicesPage() {
               onClick={() => {
                 if (buildingId !== undefined && period) generate.mutate({ buildingId, period });
               }}>Tạo hóa đơn kỳ này</Button>
+            <Button disabled={draftCount === 0} loading={issueBulk.isPending}
+              onClick={() => {
+                if (buildingId === undefined || !period) return;
+                modal.confirm({
+                  title: 'Phát hành tất cả hóa đơn nháp?',
+                  content: `${draftCount} hóa đơn nháp của ${selectedBuilding?.name ?? 'tòa nhà'} ${formatPeriod(period).toLowerCase()} sẽ được gửi tới khách thuê.`,
+                  okText: 'Phát hành',
+                  cancelText: 'Để sau',
+                  onOk: () => issueBulk.mutateAsync({ buildingId, period }),
+                });
+              }}>Phát hành tất cả nháp{draftCount > 0 ? ` (${draftCount})` : ''}</Button>
             <Typography.Text id="generate-invoice-hint" type="secondary">
               {canGenerate ? 'Hóa đơn mới sẽ ở trạng thái Nháp.' : generateHint}
             </Typography.Text>
