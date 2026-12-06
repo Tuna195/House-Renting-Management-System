@@ -3,7 +3,7 @@
 // Dữ liệu lấy lại từ GET /rooms?buildingId= (backend đã include người đại diện và cờ quá hạn).
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Empty, Flex, Select, Space, Spin, Tag, Tooltip, Typography, theme } from 'antd';
+import { Badge, Card, Empty, Flex, Select, Space, Spin, Tag, Tooltip, Typography, theme } from 'antd';
 import type { GlobalToken } from 'antd';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -137,17 +137,13 @@ export default function RoomMapPage() {
   } else if (buildings.length === 0) {
     content = (
       <Empty description="Chưa có tòa nhà nào">
-        <Link to="/buildings">
-          <Button type="primary">Thêm tòa nhà</Button>
-        </Link>
+        <Link className="page-action-link page-action-link--primary" to="/buildings">Thêm tòa nhà</Link>
       </Empty>
     );
   } else if (rooms.length === 0) {
     content = (
       <Empty description="Tòa nhà này chưa có phòng">
-        <Link to="/rooms">
-          <Button type="primary">Thêm phòng</Button>
-        </Link>
+        <Link className="page-action-link page-action-link--primary" to="/rooms">Thêm phòng</Link>
       </Empty>
     );
   } else {

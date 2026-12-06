@@ -1,4 +1,3 @@
-import { ThunderboltOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, DatePicker, Grid, Modal, Select, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -120,11 +119,7 @@ export default function InvoicesPage() {
 
   return (
     <div className="page-stack">
-      <PageHeading title="Hóa đơn" description="Tạo hóa đơn nháp từ tiền thuê, phí dịch vụ và chỉ số điện nước đã lưu. Mở từng hóa đơn để kiểm tra rồi phát hành.">
-        <Link className="page-action-link" to={{ pathname: '/meter-readings', search: billingSearch({ buildingId, period }).toString() }}>
-          <ThunderboltOutlined aria-hidden /> Ghi chỉ số điện nước
-        </Link>
-      </PageHeading>
+      <PageHeading title="Hóa đơn" description="Tạo hóa đơn nháp từ tiền thuê, phí dịch vụ và chỉ số điện nước đã lưu. Mở từng hóa đơn để kiểm tra rồi phát hành." />
       <Card>
         <div className="page-stack">
           <div className="field-row">
@@ -177,7 +172,7 @@ export default function InvoicesPage() {
       >
         {report && <GenerationSummary result={report.result} />}
         {!!report?.result.missingReadings.length && (
-          <Link to={{ pathname: '/meter-readings', search: billingSearch(report).toString() }}>Ghi chỉ số còn thiếu</Link>
+          <Link className="page-action-link" to={{ pathname: '/meter-readings', search: billingSearch(report).toString() }}>Ghi chỉ số còn thiếu</Link>
         )}
       </Modal>
     </div>

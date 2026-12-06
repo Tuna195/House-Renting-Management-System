@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Card, Col, Row, Statistic } from 'antd';
+import { BankOutlined, HomeOutlined, RightOutlined } from '@ant-design/icons';
+import { Card, Statistic } from 'antd';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { buildingsApi } from '../api/buildings';
 import { PageHeading } from '../components/PageHeading';
@@ -11,6 +13,42 @@ const setupTasks = [
   { path: '/tenants', label: 'Khách thuê', description: 'Lưu thông tin người thuê và tạo tài khoản cho khách.' },
   { path: '/contracts', label: 'Hợp đồng', description: 'Gắn khách với phòng, ghi thời hạn thuê và tiền cọc.' },
 ];
+
+const incidentTasks = [
+  { path: '/services', label: 'Dịch vụ', description: 'Đặt phí như Internet, giữ xe hoặc vệ sinh để gắn vào hợp đồng.' },
+  { path: '/maintenance', label: 'Xử lý sự cố', description: 'Xem báo hỏng của khách thuê và cập nhật tiến độ sửa chữa.' },
+];
+
+type Task = { path: string; label: string; description: string };
+
+function TaskList({ tasks, plain }: { tasks: Task[]; plain?: boolean }) {
+  const List = plain ? 'ul' : 'ol';
+  return (
+    <List className={plain ? 'task-list task-list--plain' : 'task-list'}>
+      {tasks.map(({ path, label, description }) => (
+        <li key={label}>
+          <Link className="task-link" to={path}>
+            <span className="task-link-body">
+              <span className="task-link-title">{label}</span>
+              <span className="task-link-desc">{description}</span>
+            </span>
+            <RightOutlined className="task-link-arrow" aria-hidden />
+          </Link>
+        </li>
+      ))}
+    </List>
+  );
+}
+
+function StatCard({ to, icon, title, value, loading }: { to: string; icon: ReactNode; title: string; value?: number; loading: boolean }) {
+  return (
+    <Link className="stat-card" to={to}>
+      <span className="stat-card-icon" aria-hidden>{icon}</span>
+      <Statistic title={title} value={value ?? '—'} loading={loading} />
+      <RightOutlined className="task-link-arrow" aria-hidden />
+    </Link>
+  );
+}
 
 const billingTasks = [
   { path: '/buildings', label: 'Đặt giá điện nước', description: 'Kiểm tra bảng giá của tòa nhà và cập nhật khi mức giá thay đổi.' },
@@ -26,40 +64,15 @@ export default function DashboardPage() {
   return (
     <div className="page-stack">
       <PageHeading title="Tổng quan" description={`Xin chào${user?.fullName ? `, ${user.fullName}` : ''}. Chọn công việc bạn muốn làm bên dưới.`} />
-      <Row gutter={[16, 16]}>
-        <Col xs={12}>
-          <Card loading={buildings.isLoading} size="small">
-            <Statistic title={<Link to="/buildings">Tòa nhà</Link>} value={buildings.data?.length ?? '—'} />
-          </Card>
-        </Col>
-        <Col xs={12}>
-          <Card loading={buildings.isLoading} size="small">
-            <Statistic title={<Link to="/rooms">Tổng số phòng</Link>} value={totalRooms ?? '—'} />
-          </Card>
-        </Col>
-      </Row>
-      <div className="dashboard-guides">
-        <Card title={<h2>Bắt đầu cho thuê</h2>}>
-          <ol className="task-list">
-            {setupTasks.map(({ path, label, description }) => (
-              <li key={path}><Link to={path}>{label}</Link><p>{description}</p></li>
-            ))}
-          </ol>
-        </Card>
-        <Card title={<h2>Thu tiền hằng tháng</h2>}>
-          <ol className="task-list">
-            {billingTasks.map(({ path, label, description }) => (
-              <li key={path}><Link to={path}>{label}</Link><p>{description}</p></li>
-            ))}
-          </ol>
-        </Card>
+      <div className="dashboard-stats">
+        <StatCard to="/buildings" icon={<BankOutlined />} title="Tòa nhà" value={buildings.data?.length} loading={buildings.isLoading} />
+        <StatCard to="/rooms" icon={<HomeOutlined />} title="Tổng số phòng" value={totalRooms} loading={buildings.isLoading} />
       </div>
-      <Card title={<h2>Việc cần làm khi phát sinh</h2>}>
-        <ul className="task-list task-list--plain">
-          <li><Link to="/services">Dịch vụ</Link><p>Đặt phí như Internet, giữ xe hoặc vệ sinh để gắn vào hợp đồng.</p></li>
-          <li><Link to="/maintenance">Xử lý sự cố</Link><p>Xem báo hỏng của khách thuê và cập nhật tiến độ sửa chữa.</p></li>
-        </ul>
-      </Card>
+      <div className="dashboard-guides">
+        <Card title={<h2>Bắt đầu cho thuê</h2>}><TaskList tasks={setupTasks} /></Card>
+        <Card title={<h2>Thu tiền hằng tháng</h2>}><TaskList tasks={billingTasks} /></Card>
+        <Card className="dashboard-guides-wide" title={<h2>Việc cần làm khi phát sinh</h2>}><TaskList tasks={incidentTasks} plain /></Card>
+      </div>
     </div>
   );
 }
