@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { tenantsApi } from '../../api/tenants';
+import { PageHeading } from '../../components/PageHeading';
 import type { Tenant, TenantInput } from '../../types';
 import { CreateAccountModal } from './CreateAccountModal';
 import { TenantFormModal } from './TenantFormModal';
@@ -136,10 +137,10 @@ export default function TenantsPage() {
   ];
 
   return (
-    <Card
-      title="Khách thuê"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Khách thuê" description="Lưu thông tin liên hệ và tạo tài khoản cho khách để họ truy cập cổng khách thuê." />
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Input.Search
             allowClear
             placeholder="Tìm tên, số điện thoại hoặc phòng"
@@ -155,40 +156,39 @@ export default function TenantsPage() {
             Thêm khách thuê
           </Button>
         </Space>
-      }
-    >
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          message={getErrorMessage(error)}
-          action={
-            <Button size="small" onClick={() => void refetch()}>
-              Thử lại
-            </Button>
-          }
-          style={{ marginBottom: 16 }}
+        {isError && (
+          <Alert
+            type="error"
+            showIcon
+            message={getErrorMessage(error)}
+            action={
+              <Button size="small" onClick={() => void refetch()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 900 }} />
+
+        <TenantFormModal
+          open={editing !== null}
+          initialValues={editing && editing !== 'new' ? editing : undefined}
+          submitting={saveMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(values) => saveMutation.mutate(values)}
         />
-      )}
-      <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 900 }} />
 
-      <TenantFormModal
-        open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
-        submitting={saveMutation.isPending}
-        onCancel={() => setEditing(null)}
-        onSubmit={(values) => saveMutation.mutate(values)}
-      />
-
-      <CreateAccountModal
-        open={accountTenant !== null}
-        tenant={accountTenant}
-        submitting={accountMutation.isPending}
-        onCancel={() => setAccountTenant(null)}
-        onSubmit={(credentials) => {
-          if (accountTenant) accountMutation.mutate({ tenant: accountTenant, credentials });
-        }}
-      />
-    </Card>
+        <CreateAccountModal
+          open={accountTenant !== null}
+          tenant={accountTenant}
+          submitting={accountMutation.isPending}
+          onCancel={() => setAccountTenant(null)}
+          onSubmit={(credentials) => {
+            if (accountTenant) accountMutation.mutate({ tenant: accountTenant, credentials });
+          }}
+        />
+      </Card>
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import RoomsPage from './features/rooms/RoomsPage';
 import InvoicesPage from './features/invoices/InvoicesPage';
 import InvoiceDetailPage from './features/invoices/InvoiceDetailPage';
 import ContractsPage from './features/contracts/ContractsPage';
+import ContractDetailPage from './features/contracts/ContractDetailPage';
 import RoomDetailPage from './features/rooms/RoomDetailPage';
 import RoomMapPage from './features/rooms/RoomMapPage';
 import ServicesPage from './features/services/ServicesPage';
@@ -19,6 +20,9 @@ import DashboardPage from './pages/DashboardPage';
 import NotFoundPage from './pages/NotFoundPage';
 import TenantHomePage from './pages/TenantHomePage';
 
+import TenantContractPage from './features/portal/PortalContractPage';
+import PortalInvoiceDetailPage from './features/portal/PortalInvoiceDetailPage';
+import PortalInvoicesPage from './features/portal/PortalInvoicesPage';
 import TenantMaintenancePage from './features/portal/MaintenancePage';
 import LandlordMaintenancePage from './features/maintenance/MaintenancePage';
 
@@ -44,6 +48,7 @@ export const router = createBrowserRouter([
       { path: 'tenants', element: <TenantsPage /> },
       { path: 'rooms', element: <RoomsPage /> },
       { path: 'contracts', element: <ContractsPage /> },
+      { path: 'contracts/:id', element: <ContractDetailPage /> },
       { path: 'rooms/:id', element: <RoomDetailPage /> },
       { path: 'room-map', element: <RoomMapPage /> },
       { path: 'services', element: <ServicesPage /> },
@@ -66,6 +71,9 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <TenantHomePage /> },
+      { path: 'invoices', element: <PortalInvoicesPage /> },
+      { path: 'invoices/:id', element: <PortalInvoiceDetailPage /> },
+      { path: 'contract', element: <TenantContractPage /> },
       { path: 'maintenance', element: <TenantMaintenancePage /> },
       ...comingSoonRoutes(tenantNav),
     ],

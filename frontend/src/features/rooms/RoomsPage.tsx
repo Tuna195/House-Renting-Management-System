@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { roomsApi } from '../../api/rooms';
+import { PageHeading } from '../../components/PageHeading';
 import type { Room, RoomStatus } from '../../types';
 import { formatVND } from '../../utils/format';
 import { ROOM_STATUS, ROOM_STATUS_OPTIONS } from '../../utils/status';
@@ -167,63 +168,66 @@ export default function RoomsPage() {
   ];
 
   return (
-    <Card
-      title="Phòng"
-      extra={
-        <Space wrap>
-          <Input.Search
-            allowClear
-            placeholder="Tìm phòng hoặc người đại diện"
-            style={{ width: 240 }}
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
-          <Select
-            allowClear
-            placeholder="Tất cả tòa nhà"
-            style={{ minWidth: 180 }}
-            value={buildingId}
-            onChange={setBuildingId}
-            options={buildings.map((b) => ({ value: b.id, label: b.name }))}
-          />
-          <Select
-            allowClear
-            placeholder="Mọi trạng thái"
-            style={{ minWidth: 140 }}
-            value={status}
-            onChange={setStatus}
-            options={ROOM_STATUS_OPTIONS}
-          />
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setEditing('new')}
-            disabled={buildings.length === 0}
-            title={buildings.length === 0 ? 'Hãy tạo tòa nhà trước' : undefined}
-          >
-            Thêm phòng
-          </Button>
-        </Space>
-      }
-    >
-      <Table
-        rowKey="id"
-        columns={columns}
-        dataSource={filtered}
-        loading={isLoading}
-        scroll={{ x: 900 }}
-        locale={keyword ? { emptyText: `Không tìm thấy phòng nào khớp "${keyword}"` } : undefined}
-      />
+    <div className="page-stack">
+      <PageHeading title="Phòng" description="Quản lý phòng theo tòa nhà, xem giá thuê và phòng nào đang trống." />
+      <Card
+        title="Phòng"
+        extra={
+          <Space wrap>
+            <Input.Search
+              allowClear
+              placeholder="Tìm phòng hoặc người đại diện"
+              style={{ width: 240 }}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+            <Select
+              allowClear
+              placeholder="Tất cả tòa nhà"
+              style={{ minWidth: 180 }}
+              value={buildingId}
+              onChange={setBuildingId}
+              options={buildings.map((b) => ({ value: b.id, label: b.name }))}
+            />
+            <Select
+              allowClear
+              placeholder="Mọi trạng thái"
+              style={{ minWidth: 140 }}
+              value={status}
+              onChange={setStatus}
+              options={ROOM_STATUS_OPTIONS}
+            />
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setEditing('new')}
+              disabled={buildings.length === 0}
+              title={buildings.length === 0 ? 'Hãy tạo tòa nhà trước' : undefined}
+            >
+              Thêm phòng
+            </Button>
+          </Space>
+        }
+      >
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={filtered}
+          loading={isLoading}
+          scroll={{ x: 900 }}
+          locale={keyword ? { emptyText: `Không tìm thấy phòng nào khớp "${keyword}"` } : undefined}
+        />
 
-      <RoomFormModal
-        open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
-        defaultBuildingId={buildingId}
-        buildings={buildings}
-        submitting={saveMutation.isPending}
-        onCancel={() => setEditing(null)}
-        onSubmit={(values) => saveMutation.mutate(values)}
-      />
-    </Card>
+        <RoomFormModal
+          open={editing !== null}
+          initialValues={editing && editing !== 'new' ? editing : undefined}
+          defaultBuildingId={buildingId}
+          buildings={buildings}
+          submitting={saveMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(values) => saveMutation.mutate(values)}
+        />
+      </Card>
+    </div>
   );
 }

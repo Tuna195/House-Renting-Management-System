@@ -1,14 +1,17 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Input, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import dayjs from 'dayjs';
+import { Link } from 'react-router-dom';
 import { contractsApi } from '../../api/contracts';
 import { getErrorMessage } from '../../api/client';
+import { PageHeading } from '../../components/PageHeading';
 import type { Contract, ContractInput, ContractStatus } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
 import { ContractFormModal } from './ContractFormModal';
+import { isExpiringWithinDays } from './contractDates';
 
 const QUERY_KEY = ['contracts'];
 
@@ -35,6 +38,10 @@ export default function ContractsPage() {
   const { data = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: [...QUERY_KEY, status],
     queryFn: () => contractsApi.list({ status }),
+  });
+  const expiringQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'expiring'],
+    queryFn: () => contractsApi.list({ status: 'ACTIVE' }),
   });
 
   const createMutation = useMutation({
@@ -69,6 +76,9 @@ export default function ContractsPage() {
   });
 
   const normalizedSearch = normalizeSearchText(searchText.trim());
+  const expiringContracts = (expiringQuery.data ?? []).filter((contract) =>
+    contract.status === 'ACTIVE' && isExpiringWithinDays(contract.endDate, 30),
+  );
   const filteredContracts = data.filter((contract) => {
     if (!normalizedSearch) return true;
     const primaryTenant = contract.tenants?.find((tenant) => tenant.isPrimary)?.tenant;
@@ -88,7 +98,9 @@ export default function ContractsPage() {
     {
       title: 'Phòng',
       dataIndex: 'room',
-      render: (room: Contract['room'], contract) => room?.name ?? `Phòng #${contract.roomId}`,
+      render: (room: Contract['room'], contract) => (
+        <Link to={`/contracts/${contract.id}`}>{room?.name ?? `Phòng #${contract.roomId}`}</Link>
+      ),
     },
     { title: 'Bắt đầu', dataIndex: 'startDate', render: (date: string) => formatDate(date) },
     { title: 'Kết thúc', dataIndex: 'endDate', render: (date: string | null) => (date ? formatDate(date) : 'Không thời hạn') },
@@ -137,10 +149,32 @@ export default function ContractsPage() {
   ];
 
   return (
-    <Card
-      title="Hợp đồng"
-      extra={
-        <Space wrap>
+    <div className="page-stack">
+      <PageHeading title="Hợp đồng" description="Gắn người thuê với phòng, ghi thời hạn thuê, tiền cọc và các dịch vụ tính vào hóa đơn." />
+      <Card title={`Sắp hết hạn trong 30 ngày (${expiringContracts.length})`}>
+        {expiringQuery.isError && (
+          <Alert type="error" showIcon message={getErrorMessage(expiringQuery.error)} style={{ marginBottom: 16 }} />
+        )}
+        <List
+          loading={expiringQuery.isLoading}
+          dataSource={expiringContracts}
+          locale={{ emptyText: 'Không có hợp đồng sắp hết hạn.' }}
+          renderItem={(contract) => (
+            <List.Item>
+              <List.Item.Meta
+                title={
+                  <Link to={`/contracts/${contract.id}`}>
+                    {contract.room?.name ?? `Phòng #${contract.roomId}`} — {contract.room?.building?.name ?? 'Tòa nhà'}
+                  </Link>
+                }
+                description={`Người đại diện: ${contract.tenants?.find((tenant) => tenant.isPrimary)?.tenant?.fullName ?? '—'} · Hết hạn: ${contract.endDate ? formatDate(contract.endDate) : '—'}`}
+              />
+            </List.Item>
+          )}
+        />
+      </Card>
+      <Card>
+        <Space wrap style={{ marginBottom: 16 }}>
           <Input.Search
             allowClear
             placeholder="Tìm phòng hoặc người đại diện"
@@ -160,28 +194,27 @@ export default function ContractsPage() {
             Thêm hợp đồng
           </Button>
         </Space>
-      }
-    >
-      {isError && (
-        <Alert
-          type="error"
-          showIcon
-          message={getErrorMessage(error)}
-          action={
-            <Button size="small" onClick={() => void refetch()}>
-              Thử lại
-            </Button>
-          }
-          style={{ marginBottom: 16 }}
+        {isError && (
+          <Alert
+            type="error"
+            showIcon
+            message={getErrorMessage(error)}
+            action={
+              <Button size="small" onClick={() => void refetch()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        <Table rowKey="id" columns={columns} dataSource={filteredContracts} loading={isLoading} scroll={{ x: 900 }} />
+        <ContractFormModal
+          open={formOpen}
+          submitting={createMutation.isPending}
+          onCancel={() => setFormOpen(false)}
+          onSubmit={(values) => createMutation.mutate({ ...values, endDate: values.endDate ?? undefined })}
         />
-      )}
-      <Table rowKey="id" columns={columns} dataSource={filteredContracts} loading={isLoading} scroll={{ x: 900 }} />
-      <ContractFormModal
-        open={formOpen}
-        submitting={createMutation.isPending}
-        onCancel={() => setFormOpen(false)}
-        onSubmit={(values) => createMutation.mutate(values)}
-      />
-    </Card>
+      </Card>
+    </div>
   );
 }

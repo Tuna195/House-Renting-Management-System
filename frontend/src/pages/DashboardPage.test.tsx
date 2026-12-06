@@ -79,7 +79,7 @@ it('hiện số liệu thật, hóa đơn quá hạn (link sang chi tiết) và 
   renderPage();
 
   expect(await screen.findByText('17%')).toBeDefined();
-  expect(screen.getByText('1/6 phòng đang thuê')).toBeDefined();
+  expect(screen.getByText('1/6 phòng đang thuê · 4 trống · 1 sửa chữa')).toBeDefined();
   expect(screen.getByText(moneyText(1_000_000))).toBeDefined();
   expect(screen.getAllByText(moneyText(2_670_000))).toHaveLength(2); // ô "Còn phải thu" + dòng hóa đơn
   expect(screen.getByText('1 hóa đơn quá hạn')).toBeDefined();
@@ -91,7 +91,7 @@ it('hiện số liệu thật, hóa đơn quá hạn (link sang chi tiết) và 
   expect(screen.getByText('Chờ tiếp nhận')).toBeDefined();
 });
 
-it('chưa có phòng nào → hướng dẫn thêm tòa nhà', async () => {
+it('chưa có phòng nào → hiện hướng dẫn bắt đầu của trang Tổng quan', async () => {
   vi.mocked(dashboardApi.summary).mockResolvedValue({
     ...summary,
     rooms: { total: 0, VACANT: 0, OCCUPIED: 0, MAINTENANCE: 0, occupancyRate: 0 },
@@ -100,7 +100,8 @@ it('chưa có phòng nào → hướng dẫn thêm tòa nhà', async () => {
   });
   renderPage();
 
-  expect(await screen.findByText('Thêm tòa nhà')).toBeDefined();
+  expect(await screen.findByText('Chưa có phòng nào', { exact: false })).toBeDefined();
+  expect(screen.getByText('Bắt đầu cho thuê')).toBeDefined();
 });
 
 it('không có hóa đơn quá hạn → hiện trạng thái rỗng', async () => {

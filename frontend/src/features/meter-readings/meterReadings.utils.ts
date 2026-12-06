@@ -5,10 +5,10 @@ import type { MeterRow, Reading } from '../../api/meter-readings';
 export const MAX_METER_INDEX = 2147483647;
 // Thứ tự này cũng xác định vị trí cột nhập và điều hướng bằng bàn phím.
 export const READING_FIELDS = [
-  { field: 'electricStart', label: 'Điện cũ' },
-  { field: 'electricEnd', label: 'Điện mới' },
-  { field: 'waterStart', label: 'Nước cũ' },
-  { field: 'waterEnd', label: 'Nước mới' },
+  { field: 'electricStart', label: 'Điện đầu kỳ' },
+  { field: 'electricEnd', label: 'Điện cuối kỳ' },
+  { field: 'waterStart', label: 'Nước đầu kỳ' },
+  { field: 'waterEnd', label: 'Nước cuối kỳ' },
 ] as const;
 
 export type ReadingField = (typeof READING_FIELDS)[number]['field'];
