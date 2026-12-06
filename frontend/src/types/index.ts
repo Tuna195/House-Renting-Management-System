@@ -218,6 +218,8 @@ export interface InvoiceSummary {
   id: number;
   contractId: number;
   period: string;
+  /** Phiên bản trong kỳ: tăng khi hủy rồi tạo lại hóa đơn. */
+  revision: number;
   status: InvoiceStatus;
   totalAmount: number;
   paidAmount: number;
@@ -400,6 +402,8 @@ export interface PortalInvoiceSummary {
   id: number;
   contractId: number;
   period: string;
+  /** Phiên bản trong kỳ: tăng khi hủy rồi tạo lại hóa đơn. */
+  revision: number;
   status: InvoiceStatus;
   totalAmount: number;
   paidAmount: number;

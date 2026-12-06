@@ -73,6 +73,7 @@ const mockInvoices: PortalInvoiceSummary[] = [
     id: 21,
     contractId: 11,
     period: '2026-11',
+    revision: 1,
     status: 'UNPAID',
     totalAmount: 3940000,
     paidAmount: 0,
@@ -86,6 +87,7 @@ const mockInvoices: PortalInvoiceSummary[] = [
     id: 20,
     contractId: 11,
     period: '2026-10',
+    revision: 2,
     status: 'PAID',
     totalAmount: 3800000,
     paidAmount: 3800000,
@@ -159,11 +161,11 @@ it('PortalInvoicesPage hiển thị danh sách hóa đơn và lọc theo trạng
   renderWithClient(<PortalInvoicesPage />);
 
   expect(await screen.findByText('Tháng 11/2026')).toBeDefined();
-  expect(screen.getByText('Tháng 10/2026')).toBeDefined();
+  expect(screen.getByText('Tháng 10/2026 · Lần 2')).toBeDefined();
 
   await user.click(screen.getByText('Đã đóng'));
   expect(screen.queryByText('Tháng 11/2026')).toBeNull();
-  expect(screen.getByText('Tháng 10/2026')).toBeDefined();
+  expect(screen.getByText('Tháng 10/2026 · Lần 2')).toBeDefined();
 });
 
 it('PortalInvoiceDetailPage dùng InvoiceItemsTable bản gọn trên 375px và hiện khung VietQR', async () => {
@@ -177,6 +179,8 @@ it('PortalInvoiceDetailPage dùng InvoiceItemsTable bản gọn trên 375px và 
   );
 
   expect(await screen.findByText('Hóa đơn Tháng 11/2026')).toBeDefined();
+  expect(screen.getByText('Phiên bản')).toBeDefined();
+  expect(screen.getByText('Lần 1')).toBeDefined();
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Khoản', 'Thành tiền']);
   expect(screen.getByText(`5 × ${moneyText(25000)}`)).toBeDefined();
   expect(screen.getByText(/Khu vực hiển thị mã VietQR/i)).toBeDefined();

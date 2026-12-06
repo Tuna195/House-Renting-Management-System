@@ -3,6 +3,9 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../utils/app-error';
 import { buildInvoiceItems, sumItems } from '../billing/billing';
 import { notify } from '../notifications/notifications.service';
+import {
+  assertCanApplyPayment, assertCanCancelInvoice, assertCanEditDraft, assertCanIssueInvoice, resolveIssuedStatus, resolvePaymentStatus,
+} from './invoice-state';
 import { coversEntireInvoicePeriod, hasValidElectricityTiers, invoiceDueDate, invoicePeriod, toInvoiceInput } from './invoices.input';
 import type { CancelInvoiceInput, GenerateInvoicesInput, InvoiceFilters, UpdateDraftInput } from './invoices.schema';
 
@@ -10,6 +13,7 @@ const invoiceFields = {
   id: true,
   contractId: true,
   period: true,
+  revision: true,
   status: true,
   totalAmount: true,
   paidAmount: true,
@@ -124,7 +128,8 @@ export async function generateInvoices(ownerId: number, { buildingId, period }: 
           select: { service: { select: { name: true, price: true, buildingId: true } } },
           orderBy: { serviceId: 'asc' },
         },
-        invoices: { where: { period }, select: { id: true } },
+        // Hóa đơn đã hủy không chặn việc tạo phiên bản mới cho kỳ.
+        invoices: { where: { period, status: { not: 'CANCELLED' } }, select: { id: true } },
       },
       orderBy: [{ roomId: 'asc' }, { id: 'asc' }],
     }),
@@ -138,7 +143,7 @@ export async function generateInvoices(ownerId: number, { buildingId, period }: 
   for (const { roomId } of contracts) contractsPerRoom.set(roomId, (contractsPerRoom.get(roomId) ?? 0) + 1);
 
   const result: GenerationResult = { created: 0, skipped: [], missingReadings: [] };
-  const drafts: { reference: ContractReference; data: Prisma.InvoiceCreateInput }[] = [];
+  const drafts: { reference: ContractReference; data: Omit<Prisma.InvoiceCreateInput, 'paymentCode' | 'revision'> }[] = [];
   for (const contract of contracts) {
     const reference = { roomId: contract.roomId, roomName: contract.room.name, contractId: contract.id };
     if (contract.invoices.length) {
@@ -170,7 +175,6 @@ export async function generateInvoices(ownerId: number, { buildingId, period }: 
           period,
           status: 'DRAFT',
           totalAmount: sumItems(items),
-          paymentCode: `HD${contract.id}${period.replace('-', '')}`,
           dueDate: invoiceDueDate(period, building.invoiceDueDay),
           items: { create: items },
         },
@@ -184,16 +188,27 @@ export async function generateInvoices(ownerId: number, { buildingId, period }: 
   }
 
   for (const { reference, data } of drafts) {
+    const { contractId } = reference;
+    const active = { contractId, period, status: { not: 'CANCELLED' as const }, contract: { room: scope } };
     try {
-      await prisma.$transaction((tx) => tx.invoice.create({ data, select: { id: true } }));
-      result.created++;
+      const created = await prisma.$transaction(async (tx) => {
+        // Khóa hợp đồng để các request đồng thời cấp revision lần lượt.
+        await tx.$executeRaw`SELECT id FROM "Contract" WHERE id = ${contractId} FOR UPDATE`;
+        if (await tx.invoice.findFirst({ where: active, select: { id: true } })) return false;
+        const { _max } = await tx.invoice.aggregate({ where: { contractId, period }, _max: { revision: true } });
+        const revision = (_max.revision ?? 0) + 1;
+        await tx.invoice.create({
+          data: { ...data, revision, paymentCode: `HD${contractId}-${period.replace('-', '')}-${revision}` },
+          select: { id: true },
+        });
+        return true;
+      });
+      if (created) result.created++;
+      else result.skipped.push({ ...reference, reason: 'ALREADY_EXISTS' });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
-      // PostgreSQL hủy transaction khi vi phạm unique. Kiểm tra bản thắng ngoài transaction đó.
-      const existing = await prisma.invoice.findFirst({
-        where: { contractId: reference.contractId, period, contract: { room: scope } },
-        select: { id: true },
-      });
+      // Lớp bảo vệ thứ hai: PostgreSQL hủy transaction khi vi phạm unique. Kiểm tra bản thắng ngoài transaction đó.
+      const existing = await prisma.invoice.findFirst({ where: active, select: { id: true } });
       if (!existing) throw error;
       result.skipped.push({ ...reference, reason: 'ALREADY_EXISTS' });
     }
@@ -241,8 +256,7 @@ async function findOwnedInvoice<S extends Prisma.InvoiceSelect>(ownerId: number,
 const staleInvoice = () => new AppError(409, 'Hóa đơn vừa được cập nhật, vui lòng tải lại và thử lại');
 
 export async function updateDraftInvoice(ownerId: number, id: number, { items, dueDate, note }: UpdateDraftInput) {
-  const invoice = await findOwnedInvoice(ownerId, id, { status: true });
-  if (invoice.status !== 'DRAFT') throw new AppError(400, 'Chỉ sửa được hóa đơn nháp');
+  assertCanEditDraft(await findOwnedInvoice(ownerId, id, { status: true }));
   // sumItems kẹp tổng âm về 0; khi sửa tay thì phải chặn thay vì âm thầm xóa phần giảm trừ thừa.
   if (items.reduce((total, item) => total + item.amount, 0) < 0) throw new AppError(400, 'Tổng tiền sau giảm trừ không được âm');
   let totalAmount: number;
@@ -262,10 +276,10 @@ export async function updateDraftInvoice(ownerId: number, id: number, { items, d
 
 export async function issueInvoice(ownerId: number, id: number) {
   const invoice = await findOwnedInvoice(ownerId, id, issueFields);
-  if (invoice.status !== 'DRAFT') throw new AppError(400, 'Chỉ phát hành được hóa đơn nháp');
+  assertCanIssueInvoice(invoice);
   const { count } = await prisma.invoice.updateMany({
     where: { id, status: 'DRAFT', totalAmount: invoice.totalAmount },
-    data: { issuedAt: new Date(), status: invoice.totalAmount === 0 ? 'PAID' : 'UNPAID' },
+    data: { issuedAt: new Date(), status: resolveIssuedStatus(invoice) },
   });
   if (!count) throw staleInvoice();
   await notifyTenants([issuedNotice(invoice)]);
@@ -287,7 +301,7 @@ export async function issueBulkInvoices(ownerId: number, { buildingId, period }:
     for (const invoice of drafts) {
       const { count } = await tx.invoice.updateMany({
         where: { id: invoice.id, status: 'DRAFT', totalAmount: invoice.totalAmount },
-        data: { issuedAt, status: invoice.totalAmount === 0 ? 'PAID' : 'UNPAID' },
+        data: { issuedAt, status: resolveIssuedStatus(invoice) },
       });
       if (count) done.push(invoice);
     }
@@ -299,9 +313,7 @@ export async function issueBulkInvoices(ownerId: number, { buildingId, period }:
 
 export async function cancelInvoice(ownerId: number, id: number, { note }: CancelInvoiceInput) {
   const invoice = await findOwnedInvoice(ownerId, id, { status: true, paidAmount: true });
-  if (!(invoice.status === 'DRAFT' || (invoice.status === 'UNPAID' && invoice.paidAmount === 0))) {
-    throw new AppError(400, 'Chỉ hủy được hóa đơn nháp hoặc chưa phát sinh thanh toán');
-  }
+  assertCanCancelInvoice(invoice);
   const { count } = await prisma.invoice.updateMany({
     where: { id, status: invoice.status, paidAmount: 0 },
     data: { status: 'CANCELLED', note },
@@ -355,11 +367,7 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
         select: { id: true, status: true, period: true, totalAmount: true, paidAmount: true, contract: tenantUsers },
       });
       if (!invoice) throw new AppError(404, 'Không tìm thấy hóa đơn');
-      if (invoice.status !== 'UNPAID' && invoice.status !== 'PARTIAL') {
-        throw new AppError(400, invoice.status === 'DRAFT'
-          ? 'Hóa đơn chưa phát hành, không thể ghi nhận thanh toán'
-          : 'Hóa đơn đã thanh toán đủ hoặc đã hủy, không thể ghi nhận thêm');
-      }
+      assertCanApplyPayment(invoice);
       const remaining = invoice.totalAmount - invoice.paidAmount;
       // VietQR là tiền đã vào tài khoản: ghi nhận cả khi khách chuyển dư.
       if (method !== 'VIETQR' && amount > remaining) {
@@ -370,7 +378,7 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
       // Khóa lạc quan: hai lần ghi đồng thời không thể cùng vượt số còn lại.
       const { count } = await tx.invoice.updateMany({
         where: { id: invoice.id, status: invoice.status, paidAmount: invoice.paidAmount },
-        data: { paidAmount, status: paidAmount >= invoice.totalAmount ? 'PAID' : 'PARTIAL' },
+        data: { paidAmount, status: resolvePaymentStatus({ totalAmount: invoice.totalAmount, paidAmount }) },
       });
       if (!count) throw staleInvoice();
       const payment = await tx.payment.create({

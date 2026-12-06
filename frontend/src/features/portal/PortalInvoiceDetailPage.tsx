@@ -93,6 +93,7 @@ export default function PortalInvoiceDetailPage() {
 
               <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
                 <Descriptions.Item label="Địa chỉ">{data.building.address}</Descriptions.Item>
+                <Descriptions.Item label="Phiên bản">Lần {data.revision}</Descriptions.Item>
                 <Descriptions.Item label="Mã thanh toán">
                   <Typography.Text code copyable>
                     {data.paymentCode}

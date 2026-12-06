@@ -107,7 +107,7 @@ export default function PortalInvoicesPage() {
                 <Flex justify="space-between" align="flex-start" gap={8} wrap="wrap">
                   <div style={{ minWidth: 0 }}>
                     <Typography.Title level={5} style={{ margin: 0 }}>
-                      {formatPeriod(invoice.period)}
+                      {formatPeriod(invoice.period)}{invoice.revision > 1 && ` · Lần ${invoice.revision}`}
                     </Typography.Title>
                     <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                       Phòng {invoice.room.name} · {invoice.building.name}

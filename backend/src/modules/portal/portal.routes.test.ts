@@ -109,12 +109,13 @@ it('GET /api/portal/me trả về hồ sơ khách thuê và hợp đồng hiệu
   );
 });
 
-it('GET /api/portal/invoices chỉ lấy hóa đơn khác DRAFT thuộc khách đang đăng nhập', async () => {
+it('GET /api/portal/invoices chỉ lấy hóa đơn đã phát hành (kể cả đã hủy sau đó) thuộc khách đang đăng nhập', async () => {
   db.invoice.findMany.mockResolvedValue([
     {
       id: 99,
       contractId: 11,
       period: '2026-11',
+      revision: 1,
       status: 'UNPAID',
       totalAmount: 3940000,
       paidAmount: 0,
@@ -129,14 +130,35 @@ it('GET /api/portal/invoices chỉ lấy hóa đơn khác DRAFT thuộc khách �
         },
       },
     },
+    {
+      id: 98,
+      contractId: 11,
+      period: '2026-11',
+      revision: 1,
+      status: 'CANCELLED',
+      totalAmount: 3900000,
+      paidAmount: 0,
+      dueDate: new Date('2026-12-05T00:00:00.000Z'),
+      issuedAt: new Date('2026-11-30T00:00:00.000Z'),
+      paymentCode: 'HD11-202611-1',
+      contract: {
+        room: {
+          id: 4,
+          name: 'P101',
+          building: { id: 1, name: 'Nhà trọ Bách Khoa', address: 'Số 1 Đại Cồ Việt' },
+        },
+      },
+    },
   ]);
 
   const response = await request('/api/portal/invoices', { headers: tenantA });
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body).toHaveLength(1);
+  expect(body).toHaveLength(2);
+  expect(body[1]).toMatchObject({ id: 98, status: 'CANCELLED', revision: 1 });
   expect(body[0]).toMatchObject({
     id: 99,
+    revision: 1,
     period: '2026-11',
     room: { id: 4, name: 'P101' },
     building: { id: 1, name: 'Nhà trọ Bách Khoa' },
@@ -144,7 +166,7 @@ it('GET /api/portal/invoices chỉ lấy hóa đơn khác DRAFT thuộc khách �
   expect(db.invoice.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
       where: {
-        status: { not: 'DRAFT' },
+        issuedAt: { not: null },
         contract: { tenants: { some: { tenant: { userId: 23 } } } },
       },
       orderBy: [{ period: 'desc' }, { id: 'desc' }],
@@ -159,7 +181,7 @@ it.each(['01', 'abc', '2147483648'])('GET /api/portal/invoices/%s trả 400 trư
   expectNoPrismaCalls();
 });
 
-it('GET /api/portal/invoices/:id trả 404 khi hóa đơn thuộc khách khác hoặc còn DRAFT', async () => {
+it('GET /api/portal/invoices/:id trả 404 khi hóa đơn thuộc khách khác, còn nháp hoặc nháp đã hủy', async () => {
   db.invoice.findFirst.mockResolvedValue(null);
 
   const response = await request('/api/portal/invoices/777', { headers: tenantA });
@@ -168,7 +190,7 @@ it('GET /api/portal/invoices/:id trả 404 khi hóa đơn thuộc khách khác h
     expect.objectContaining({
       where: {
         id: 777,
-        status: { not: 'DRAFT' },
+        issuedAt: { not: null },
         contract: { tenants: { some: { tenant: { userId: 23 } } } },
       },
     }),

@@ -9,10 +9,11 @@ const db = vi.hoisted(() => ({
   building: { findFirst: vi.fn() },
   contract: { findMany: vi.fn() },
   meterReading: { findMany: vi.fn() },
-  invoice: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  invoice: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
   invoiceItem: { deleteMany: vi.fn(), createMany: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
@@ -35,6 +36,7 @@ beforeEach(() => {
   db.contract.findMany.mockResolvedValue([contract]);
   db.meterReading.findMany.mockResolvedValue([reading]);
   db.$transaction.mockImplementation((execute) => execute(db));
+  db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
 });
 
 it('lưu hóa đơn và bốn khoản, giữ nguyên phòng có hóa đơn và báo phòng thiếu chỉ số', async () => {
@@ -49,8 +51,9 @@ it('lưu hóa đơn và bốn khoản, giữ nguyên phòng có hóa đơn và b
     missingReadings: [{ roomId: 103, roomName: 'P103', contractId: 3 }],
   });
   expect(db.$transaction).toHaveBeenCalledTimes(1);
+  expect(db.$executeRaw).toHaveBeenCalledTimes(1);
   expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-    totalAmount: 3940000, status: 'DRAFT', paymentCode: 'HD1202610',
+    totalAmount: 3940000, status: 'DRAFT', revision: 1, paymentCode: 'HD1-202610-1',
     contract: { connect: { id: 1, room: { buildingId: 10, building: { ownerId: 1 } } } },
     items: { create: [3350000, 315000, 125000, 150000].map((amount) => expect.objectContaining({ amount })) },
   }) }));
@@ -60,19 +63,48 @@ it('lưu hóa đơn và bốn khoản, giữ nguyên phòng có hóa đơn và b
     startDate: { lt: new Date('2026-11-01T00:00:00+07:00') },
     OR: [{ endDate: null }, { endDate: { gte: new Date('2026-10-01T00:00:00+07:00') } }],
   } }));
+  expect(db.contract.findMany.mock.calls[0][0].select.invoices).toEqual({
+    where: { period: '2026-10', status: { not: 'CANCELLED' } }, select: { id: true },
+  });
 });
 
-it('xử lý P2002 ở request thua nếu xác nhận có cùng hóa đơn trong đúng phạm vi', async () => {
-  const conflict = new Prisma.PrismaClientKnownRequestError('Trùng', { code: 'P2002', clientVersion: '6' });
-  db.invoice.create.mockResolvedValueOnce({ id: 11 }).mockRejectedValueOnce(conflict);
-  db.invoice.findFirst.mockResolvedValueOnce({ id: 11 });
-  const results = await Promise.all([generateInvoices(1, request), generateInvoices(1, request)]);
-  expect(results.map(({ created }) => created).sort()).toEqual([0, 1]);
-  expect(results.flatMap(({ skipped }) => skipped)).toEqual([
-    { roomId: 101, roomName: 'P101', contractId: 1, reason: 'ALREADY_EXISTS' },
-  ]);
-  db.invoice.create.mockRejectedValueOnce(conflict);
+const activeInvoice = {
+  where: {
+    contractId: 1, period: '2026-10', status: { not: 'CANCELLED' },
+    contract: { room: { buildingId: 10, building: { ownerId: 1 } } },
+  },
+  select: { id: true },
+};
+
+it('tạo phiên bản kế tiếp khi các bản trước của kỳ đã hủy', async () => {
   db.invoice.findFirst.mockResolvedValueOnce(null);
+  db.invoice.aggregate.mockResolvedValueOnce({ _max: { revision: 2 } });
+  expect(await generateInvoices(1, request)).toMatchObject({ created: 1, skipped: [] });
+  expect(db.invoice.findFirst).toHaveBeenCalledWith(activeInvoice);
+  expect(db.invoice.aggregate).toHaveBeenCalledWith({ where: { contractId: 1, period: '2026-10' }, _max: { revision: true } });
+  expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ revision: 3, paymentCode: 'HD1-202610-3' }),
+  }));
+});
+
+it('bỏ qua ALREADY_EXISTS nếu trong transaction thấy đã có hóa đơn chưa hủy', async () => {
+  db.invoice.findFirst.mockResolvedValueOnce({ id: 11 });
+  expect(await generateInvoices(1, request)).toMatchObject({
+    created: 0, skipped: [{ contractId: 1, reason: 'ALREADY_EXISTS' }],
+  });
+  expect(db.invoice.create).not.toHaveBeenCalled();
+});
+
+it('xử lý P2002 nếu xác nhận có hóa đơn chưa hủy trong đúng phạm vi, ngược lại ném lại lỗi', async () => {
+  const conflict = new Prisma.PrismaClientKnownRequestError('Trùng', { code: 'P2002', clientVersion: '6' });
+  db.invoice.create.mockRejectedValueOnce(conflict);
+  db.invoice.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 11 });
+  expect(await generateInvoices(1, request)).toMatchObject({
+    created: 0, skipped: [{ roomId: 101, roomName: 'P101', contractId: 1, reason: 'ALREADY_EXISTS' }],
+  });
+  expect(db.invoice.findFirst).toHaveBeenLastCalledWith(activeInvoice);
+  db.invoice.create.mockRejectedValueOnce(conflict);
+  db.invoice.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
   await expect(generateInvoices(1, request)).rejects.toBe(conflict);
 });
 

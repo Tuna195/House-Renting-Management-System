@@ -89,7 +89,7 @@ export default function InvoiceDetailPage() {
   function confirmCancel() {
     modal.confirm({
       title: 'Hủy hóa đơn này?',
-      content: 'Hóa đơn đã hủy sẽ không thu tiền và không thể khôi phục.',
+      content: 'Hóa đơn đã hủy sẽ không thu tiền và không thể khôi phục. Sau khi hủy, bạn có thể tạo hóa đơn phiên bản mới cho kỳ này.',
       okText: 'Hủy hóa đơn',
       okButtonProps: { danger: true },
       cancelText: 'Giữ lại',
@@ -127,6 +127,7 @@ export default function InvoiceDetailPage() {
               <Descriptions.Item label="Phòng">{data.room.name}</Descriptions.Item>
               <Descriptions.Item label="Người đại diện">{data.primaryTenant?.fullName ?? '—'}</Descriptions.Item>
               <Descriptions.Item label="Kỳ">{formatPeriod(data.period)}</Descriptions.Item>
+              <Descriptions.Item label="Phiên bản">Lần {data.revision}</Descriptions.Item>
               <Descriptions.Item label="Hạn đóng">{formatInvoiceDueDate(data.dueDate)}</Descriptions.Item>
               <Descriptions.Item label="Mã thanh toán">{data.paymentCode}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái">

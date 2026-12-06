@@ -64,6 +64,9 @@ function PaymentProgress({ invoice }: { invoice: InvoiceSummary }) {
   );
 }
 
+/** Bản tạo lại sau khi hủy hiện thêm "Lần N" để phân biệt với bản đã hủy cùng kỳ. */
+const revisionSuffix = (revision: number) => (revision > 1 ? ` · Lần ${revision}` : '');
+
 export default function InvoicesPage() {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
@@ -114,8 +117,8 @@ export default function InvoicesPage() {
       title: 'Hóa đơn',
       render: (_, invoice) => (
         <div style={{ overflowWrap: 'anywhere' }}>
-          <Link to={`/invoices/${invoice.id}`} aria-label={`Hóa đơn phòng ${invoice.room.name}, ${formatPeriod(invoice.period)}`}>
-            {invoice.room.name} · {formatPeriod(invoice.period)}
+          <Link to={`/invoices/${invoice.id}`} aria-label={`Hóa đơn phòng ${invoice.room.name}, ${formatPeriod(invoice.period)}${revisionSuffix(invoice.revision)}`}>
+            {invoice.room.name} · {formatPeriod(invoice.period)}{revisionSuffix(invoice.revision)}
           </Link>
           <div>{invoice.building.name}</div>
           {!screens.md && <small>{invoice.primaryTenant?.fullName ?? 'Chưa có người đại diện'}</small>}
