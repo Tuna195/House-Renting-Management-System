@@ -228,6 +228,7 @@ model Invoice {
   id          Int           @id @default(autoincrement())
   contractId  Int
   period      String // "YYYY-MM"
+  revision    Int           @default(1) // Phiên bản trong cùng kỳ: hủy rồi tạo lại thì tăng 1
   status      InvoiceStatus @default(DRAFT)
   totalAmount Int           @default(0)
   paidAmount  Int           @default(0)
@@ -242,7 +243,9 @@ model Invoice {
   items    InvoiceItem[]
   payments Payment[]
 
-  @@unique([contractId, period])
+  // Ngoài ra migration invoice_versioning có partial unique index "Invoice_one_active_per_period_key"
+  // (contractId, period) WHERE status <> 'CANCELLED': mỗi kỳ chỉ một hóa đơn chưa hủy. Prisma 6 không khai báo được, đừng xóa.
+  @@unique([contractId, period, revision])
 }
 
 enum InvoiceItemType {

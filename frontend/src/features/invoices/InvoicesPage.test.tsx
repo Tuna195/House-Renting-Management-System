@@ -18,7 +18,7 @@ const building = {
   createdAt: '2026-10-01T00:00:00Z', _count: { rooms: 3 },
 };
 const invoice: InvoiceSummary = {
-  id: 10, contractId: 20, status: 'DRAFT', period: '2026-10', totalAmount: 3940000, paidAmount: 0,
+  id: 10, contractId: 20, status: 'DRAFT', period: '2026-10', revision: 1, totalAmount: 3940000, paidAmount: 0,
   dueDate: '2026-11-04T17:00:00Z', building, room: { id: 101, name: 'P101' }, primaryTenant: null,
 };
 
@@ -70,6 +70,7 @@ it('hiển thị hóa đơn trong bảng gọn và gọi API khi thay đổi ba 
   expect(link.getAttribute('href')).toBe('/invoices/10');
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Hóa đơn', 'Tổng tiền']);
   expect(screen.getByRole('table').style.tableLayout).toBe('fixed');
+  expect(link.textContent).not.toContain('Lần');
   expect(invoicesApi.list).toHaveBeenLastCalledWith({ buildingId: undefined, period: undefined, status: undefined });
 
   await selectOption('Tòa nhà', 'Tòa A');
@@ -78,6 +79,13 @@ it('hiển thị hóa đơn trong bảng gọn và gọi API khi thay đổi ba 
   expect(invoicesApi.list).toHaveBeenCalledWith({ buildingId: 4, period: '2026-10', status: undefined });
   await selectOption('Trạng thái', 'Nháp');
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith({ buildingId: 4, period: '2026-10', status: 'DRAFT' }));
+});
+
+it('hiện "Lần N" cho hóa đơn tạo lại sau khi hủy', async () => {
+  vi.mocked(invoicesApi.list).mockResolvedValue([{ ...invoice, id: 12, revision: 2 }, { ...invoice, status: 'CANCELLED' }]);
+  renderPage();
+  expect((await screen.findByRole('link', { name: /P101.*Lần 2/ })).getAttribute('href')).toBe('/invoices/12');
+  expect(screen.getAllByRole('link', { name: /P101/ })).toHaveLength(2);
 });
 
 it('chỉ cho tạo khi đủ tòa nhà và kỳ, rồi hiển thị kết quả và lý do của từng phòng', async () => {

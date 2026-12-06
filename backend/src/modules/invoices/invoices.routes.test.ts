@@ -13,9 +13,10 @@ const db = vi.hoisted(() => ({
   building: { findFirst: vi.fn() },
   contract: { findMany: vi.fn() },
   meterReading: { findMany: vi.fn() },
-  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
@@ -98,6 +99,7 @@ it.each([
     { roomId: 4, period: input.period, electricStart: 0, electricEnd: 10, waterStart: 0, waterEnd: 1 },
   ]);
   db.invoice.create.mockResolvedValue({ id: 47 });
+  db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
   db.$transaction.mockImplementation((transaction) => transaction(db));
 
   const response = await generate(input);
