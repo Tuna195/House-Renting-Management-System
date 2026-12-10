@@ -74,3 +74,39 @@ it('giữ bản nháp ở B và chỉnh sửa mới ở A khi request lưu A ho�
   expect(meterApi.save).toHaveBeenCalledTimes(1);
   client.clear();
 });
+
+it('phân trang và chỉ lưu tầng đã chọn, giữ bản nháp ngoài bộ lọc', async () => {
+  vi.mocked(buildingsApi.list).mockResolvedValue([]);
+  vi.mocked(meterApi.list).mockResolvedValue(Array.from({ length: 12 }, (_, index) => {
+    const id = index + 1;
+    return {
+      room: { id, name: `P${100 + id}`, floor: id === 12 ? 2 : 1 }, locked: false, previous: null,
+      current: { roomId: id, electricStart: 10, electricEnd: 20, waterStart: 2, waterEnd: 4 },
+    };
+  }));
+  vi.mocked(meterApi.save).mockResolvedValue({
+    data: { saved: 1 }, status: 200, statusText: 'OK', headers: {}, config: { headers: new AxiosHeaders() },
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/meter-readings?buildingId=1&period=2026-12']}>
+    <App><MeterReadingsPage /></App>
+  </MemoryRouter></QueryClientProvider>);
+
+  fireEvent.change(await screen.findByRole('textbox', { name: 'P101 Điện cuối kỳ' }), { target: { value: '31' } });
+  expect(screen.queryByRole('textbox', { name: 'P112 Điện cuối kỳ' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'P112 Điện cuối kỳ' }), { target: { value: '42' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Tầng' }));
+  fireEvent.click(await screen.findByText('Tầng 2', { selector: '.ant-select-item-option-content' }));
+  expect(screen.queryByRole('textbox', { name: 'P111 Điện cuối kỳ' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu các phòng đã lọc' }));
+  await screen.findByText(/Đã lưu chỉ số tòa nhà #1/);
+  expect(meterApi.save).toHaveBeenCalledWith(1, '2026-12', [
+    { roomId: 12, electricStart: 10, electricEnd: 42, waterStart: 2, waterEnd: 4 },
+  ]);
+
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Tầng' }));
+  fireEvent.click(await screen.findByText('Tất cả tầng', { selector: '.ant-select-item-option-content' }));
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'P101 Điện cuối kỳ' })).value).toBe('31');
+  client.clear();
+});

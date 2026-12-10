@@ -27,7 +27,7 @@ router.get('/', async (req, res) => {
   // Danh tính lấy từ auth, không nhận ownerId do client cung cấp.
   const ownerId = currentUser(req).id;
   if (!await prisma.building.findFirst({ where: { id: buildingId, ownerId } })) throw new AppError(404, 'Không tìm thấy tòa nhà');
-  const rooms = await prisma.room.findMany({ where: { buildingId, building: { ownerId }, contracts: { some: eligible(period) } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
+  const rooms = await prisma.room.findMany({ where: { buildingId, building: { ownerId }, contracts: { some: eligible(period) } }, select: { id: true, name: true, floor: true }, orderBy: { name: 'asc' } });
   // Chỉ đọc chỉ số và hóa đơn của các phòng đã được kiểm tra quyền qua tòa nhà.
   res.json(await Promise.all(rooms.map(async (room) => {
     const [current, previous, invoice] = await Promise.all([
