@@ -159,6 +159,29 @@ export interface Contract {
   services?: ContractService[];
 }
 
+/** Một dòng của GET /contracts (đã phân trang ở server). */
+export interface ContractListRow {
+  id: number;
+  roomId: number;
+  status: ContractStatus;
+  startDate: string;
+  endDate: string | null;
+  rentPrice: number;
+  roomName: string;
+  floor: number | null;
+  buildingId: number;
+  buildingName: string;
+  tenantName: string | null;
+  tenantPhone: string | null;
+}
+
+export interface ContractListResult {
+  rows: ContractListRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface ContractDetail extends Contract {
   room: NonNullable<Contract['room']> & Pick<Room, 'buildingId' | 'maxOccupants'>;
 }
