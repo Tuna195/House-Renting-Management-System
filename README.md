@@ -74,6 +74,32 @@ npm run dev                 # mở http://localhost:5173
 
 *(Chỉ là dữ liệu demo do `backend/prisma/seed.ts` tạo, không dùng cho hệ thống thật.)*
 
+### Bộ dữ liệu kiểm thử hóa đơn và điện nước
+
+Bộ mở rộng tạo **5 tòa nhà, 156 phòng, 184 hồ sơ khách thuê, 274 hóa đơn và 522 bản ghi chỉ số**. Ba tòa thử cảnh báo cấu hình mỗi tòa có 8 phòng, 6 hợp đồng và hóa đơn ở hai kỳ. Tòa `Demo · tòa nhà trống` dành để kiểm tra danh sách không có dữ liệu. Dùng PostgreSQL cục bộ riêng có tên `hrms_sample`. Chạy từ `backend` sau khi tạo database và export `INVOICE_TEST_DATABASE_URL`:
+
+```bash
+DATABASE_URL="$INVOICE_TEST_DATABASE_URL" npx prisma migrate deploy
+npm run db:seed:billing-demo
+```
+
+Trỏ API demo tới cùng database. Script in ID tòa nhà và các kỳ mẫu tính theo giờ Việt Nam ở lần tạo đầu tiên. Chạy lại giữ nguyên dữ liệu đã chỉnh sửa.
+
+| Tài khoản | Dữ liệu |
+| --- | --- |
+| `billing.owner@example.test` | Chủ nhà quản lý toàn bộ bộ dữ liệu |
+| `billing.p101@example.test` | Khách phòng P101, có người ở cùng và lịch sử thanh toán |
+| `billing.p102@example.test` | Khách phòng P102, dùng để kiểm tra phạm vi hóa đơn của từng tài khoản |
+
+Mật khẩu demo chung là `BillingDemo2026!`.
+
+| Màn hình | Kịch bản có sẵn |
+| --- | --- |
+| **Hóa đơn** | Trong `Demo điện nước · 6 tầng`, kỳ `current` có đủ trạng thái và hơn 50 dòng. P101 đến hạn đúng ngày seed, P106 miễn thu, P107 có bản hủy và bản thay thế, P108 chưa gán tầng. Kỳ `overdue` có nợ quá hạn. Tìm `nguyen anh` để kiểm tra tìm tên không dấu. |
+| **Tạo hóa đơn** | Kỳ `current` có phòng trống, thiếu chỉ số, hợp đồng giữa tháng hoặc nối tiếp, dịch vụ sai tòa, chỉ số cũ sai và hóa đơn đã tồn tại. Phạm vi tất cả tòa nhà có thêm cảnh báo cấu hình. Kỳ `next` có 120 phòng đủ điều kiện để chạy tạo và phát hành theo lô. |
+| **Ghi chỉ số** | P101–P108 lần lượt dùng 0, 49, 50, 51, 99, 100, 101 và 175 kWh. P101 dùng 0 m³. Kỳ `current` có dòng đã khóa và dòng nháp sửa được. P901–P903 lần lượt minh họa lần ghi đầu, gợi ý từ tháng trước và gợi ý khi bỏ qua một tháng. P910 có chỉ số cuối nhỏ hơn đầu. P911 đạt giới hạn số nguyên và dùng nước gấp ba kỳ trước. |
+| **Phòng và khách thuê** | Có phòng đang thuê, trống, bảo trì và chưa gán tầng. Có phòng nhiều người ở, khách đã trả phòng, khách chưa thuê và khách chưa có tài khoản cổng thuê. |
+
 ---
 
 ## 🧰 Lệnh thường dùng
