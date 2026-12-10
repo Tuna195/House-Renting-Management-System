@@ -722,3 +722,13 @@ body {
     min-height: 40px;
   }
 }
+
+/* Ẩn khỏi màn hình nhưng trình đọc màn hình vẫn đọc (tiêu đề cột thao tác). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

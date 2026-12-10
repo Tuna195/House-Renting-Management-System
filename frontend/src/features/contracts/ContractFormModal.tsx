@@ -1,11 +1,13 @@
 import { Alert, Checkbox, DatePicker, Form, InputNumber, Radio, Select, Space, Typography, Modal } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useEffect } from 'react';
-import { roomsApi } from '../../api/rooms';
+import { useEffect, useState } from 'react';
+import { buildingsApi } from '../../api/buildings';
+import type { FloorFilter, RoomOption } from '../../api/rooms';
+import { FloorSelect, RoomSelect } from '../../components/RoomPickers';
 import { servicesApi } from '../../api/services';
 import { tenantsApi } from '../../api/tenants';
-import type { ContractDetail, ContractInput, Room, Service, Tenant } from '../../types';
+import type { ContractDetail, ContractInput, Service, Tenant } from '../../types';
 import { getErrorMessage } from '../../api/client';
 import { formatVND } from '../../utils/format';
 
@@ -44,18 +46,17 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
   const tenantIds = Form.useWatch('tenantIds', form) ?? EMPTY_TENANT_IDS;
   const selectedServiceIds = Form.useWatch('selectedServiceIds', form) ?? [];
 
-  const roomsQuery = useQuery({
-    queryKey: ['rooms', 'VACANT'],
-    queryFn: () => roomsApi.list({ status: 'VACANT' }),
-    enabled: open && !contract,
-  });
+  // Chọn phòng khi tạo mới: Tòa nhà → Tầng → Phòng trống (sửa hợp đồng không cho đổi phòng).
+  const [buildingId, setBuildingId] = useState<number>();
+  const [floor, setFloor] = useState<FloorFilter>();
+  const [pickedRoom, setPickedRoom] = useState<RoomOption>();
+  const buildingsQuery = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list, enabled: open && !contract });
   const tenantsQuery = useQuery({
     queryKey: ['tenants'],
     queryFn: () => tenantsApi.list(),
     enabled: open,
   });
 
-  const rooms = roomsQuery.data ?? [];
   const tenants = tenantsQuery.data ?? [];
   const selectedRoom = contract
     ? {
@@ -64,7 +65,7 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
         maxOccupants: contract.room.maxOccupants,
         name: contract.room.name,
       }
-    : rooms.find((room) => room.id === roomId);
+    : pickedRoom && pickedRoom.id === roomId && buildingId !== undefined ? { ...pickedRoom, buildingId } : undefined;
   const servicesQuery = useQuery({
     queryKey: ['services', selectedRoom?.buildingId],
     queryFn: () => servicesApi.list(selectedRoom!.buildingId),
@@ -74,6 +75,9 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
   useEffect(() => {
     if (!open) return;
     form.resetFields();
+    setBuildingId(undefined);
+    setFloor(undefined);
+    setPickedRoom(undefined);
     if (!contract) {
       form.setFieldsValue({ deposit: 0 });
       return;
@@ -124,6 +128,11 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
     }
   }, [tenantIds, form]);
 
+  function clearRoom() {
+    setPickedRoom(undefined);
+    form.setFieldsValue({ roomId: undefined, selectedServiceIds: [], serviceQuantities: {} });
+  }
+
   const handleFinish = (values: ContractFormValues) => {
     const { startDate, endDate, selectedServiceIds: serviceIds = [], serviceQuantities = {}, ...contractValues } = values;
     const services = (servicesQuery.data ?? [])
@@ -144,8 +153,8 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
   const selectedTenants = tenants.filter((tenant) => tenantIds.includes(tenant.id));
   const contractServiceIds = new Set((contract?.services ?? []).map(({ serviceId }) => serviceId));
   const services = (servicesQuery.data ?? []).filter((service) => service.isActive || contractServiceIds.has(service.id));
-  const optionError = (!contract && roomsQuery.isError)
-    ? roomsQuery.error
+  const optionError = (!contract && buildingsQuery.isError)
+    ? buildingsQuery.error
     : tenantsQuery.isError
       ? tenantsQuery.error
       : servicesQuery.isError
@@ -189,26 +198,26 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
             <Form.Item label="Phòng">{contract.room.building?.name} — {contract.room.name}</Form.Item>
           </>
         ) : (
-          <Form.Item name="roomId" label="Phòng trống" rules={[{ required: true, message: 'Vui lòng chọn phòng' }]}>
-            <Select
-              showSearch
-              loading={roomsQuery.isLoading}
-              placeholder="Chọn phòng đang trống"
-              optionFilterProp="label"
-              options={rooms.map((room: Room) => ({
-                value: room.id,
-                label: `${room.building?.name ?? 'Tòa nhà'} - ${room.name}`,
-              }))}
-              onChange={(value: number) => {
-                const room = rooms.find((item) => item.id === value);
-                form.setFieldsValue({
-                  rentPrice: room?.baseRent,
-                  selectedServiceIds: [],
-                  serviceQuantities: {},
-                });
-              }}
-            />
-          </Form.Item>
+          <>
+            <Form.Item label="Tòa nhà" htmlFor="contract-form-building" required>
+              <Select id="contract-form-building" placeholder="Chọn tòa nhà" showSearch={{ optionFilterProp: 'label' }}
+                loading={buildingsQuery.isLoading} value={buildingId}
+                options={buildingsQuery.data?.map(({ id, name }) => ({ value: id, label: name }))}
+                onChange={(value: number) => { setBuildingId(value); setFloor(undefined); clearRoom(); }} />
+            </Form.Item>
+            <Form.Item label="Tầng" htmlFor="contract-form-floor">
+              <FloorSelect id="contract-form-floor" buildingId={buildingId} value={floor}
+                onChange={(value) => { setFloor(value); clearRoom(); }} />
+            </Form.Item>
+            <Form.Item name="roomId" label="Phòng trống" htmlFor="contract-form-room"
+              rules={[{ required: true, message: 'Vui lòng chọn phòng trống' }]}>
+              <RoomSelect id="contract-form-room" buildingId={buildingId} floor={floor} status="VACANT" placeholder="Tìm phòng trống"
+                onChange={(_, room) => {
+                  setPickedRoom(room);
+                  form.setFieldsValue({ rentPrice: room?.baseRent, selectedServiceIds: [], serviceQuantities: {} });
+                }} />
+            </Form.Item>
+          </>
         )}
 
         <Form.Item

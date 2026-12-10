@@ -1,26 +1,64 @@
+import { Prisma, type ContractStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { startOfVietnamDay } from '../../utils/invoice-overdue';
 import { AppError, notFound } from '../../utils/app-error';
 import type { CreateContractInput, UpdateContractInput, ListContractsQuery } from './contracts.schema';
 
-export function listContracts(ownerId: number, query: ListContractsQuery) {
-  return prisma.contract.findMany({
-    where: {
-      // Luôn lọc theo chủ sở hữu (thông qua phòng -> tòa nhà)
-      room: { building: { ownerId } },
-      ...(query.buildingId && { room: { buildingId: query.buildingId, building: { ownerId } } }),
-      ...(query.status && { status: query.status }),
-    },
-    orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
-    include: {
-      room: { select: { id: true, name: true, building: { select: { id: true, name: true } } } },
-      tenants: {
-        include: { tenant: { select: { id: true, fullName: true, phone: true } } },
-      },
-      services: {
-        include: { service: true },
-      },
-    },
-  });
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type ContractListRow = {
+  id: number; roomId: number; status: ContractStatus; startDate: Date; endDate: Date | null; rentPrice: number;
+  roomName: string; floor: number | null; buildingId: number; buildingName: string;
+  tenantName: string | null; tenantPhone: string | null;
+};
+
+/** Danh sách hợp đồng lọc và phân trang ở server: 1 truy vấn trang + 1 truy vấn đếm, luôn lọc theo ownerId. */
+export async function listContracts(ownerId: number, query: ListContractsQuery) {
+  const { status, buildingId, floor, roomId, q, expiringWithinDays, page, pageSize } = query;
+  const conditions = [Prisma.sql`b."ownerId" = ${ownerId}`];
+  if (buildingId) conditions.push(Prisma.sql`r."buildingId" = ${buildingId}`);
+  if (floor !== undefined) conditions.push(floor === 'unset' ? Prisma.sql`r.floor IS NULL` : Prisma.sql`r.floor = ${floor}`);
+  if (roomId) conditions.push(Prisma.sql`r.id = ${roomId}`);
+  if (status) conditions.push(Prisma.sql`c.status = ${status}::"ContractStatus"`);
+  if (expiringWithinDays) {
+    const today = startOfVietnamDay();
+    const until = new Date(today.getTime() + (expiringWithinDays + 1) * DAY_MS);
+    conditions.push(Prisma.sql`c.status = 'ACTIVE' AND c."endDate" >= ${today} AND c."endDate" < ${until}`);
+  }
+  if (q) {
+    conditions.push(Prisma.sql`(strpos(invoice_search_text(r.name), invoice_search_text(${q})) > 0 OR EXISTS (
+      SELECT 1 FROM "ContractTenant" ct JOIN "Tenant" t ON t.id = ct."tenantId"
+      WHERE ct."contractId" = c.id AND t."ownerId" = ${ownerId}
+        AND (strpos(invoice_search_text(t."fullName"), invoice_search_text(${q})) > 0 OR strpos(t.phone, ${q}) > 0)
+    ))`);
+  }
+  const scope = Prisma.sql`FROM "Contract" c JOIN "Room" r ON r.id = c."roomId" JOIN "Building" b ON b.id = r."buildingId"
+    WHERE ${Prisma.join(conditions, ' AND ')}`;
+  // Cùng thứ tự cho trang con và kết quả cuối (alias c / p đều trỏ tới cột cùng tên).
+  const order = (alias: Prisma.Sql) => expiringWithinDays
+    ? Prisma.sql`${alias}."endDate", ${alias}.id`
+    : Prisma.sql`${alias}.status, ${alias}."startDate" DESC, ${alias}.id DESC`;
+
+  const [rows, [{ total }]] = await prisma.$transaction([
+    prisma.$queryRaw<ContractListRow[]>`
+      WITH page AS (
+        SELECT c.id, c."roomId", c.status, c."startDate", c."endDate", c."rentPrice",
+          r.name AS "roomName", r.floor, b.id AS "buildingId", b.name AS "buildingName"
+        ${scope}
+        ORDER BY ${order(Prisma.raw('c'))}
+        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+      )
+      SELECT p.*, tenant."fullName" AS "tenantName", tenant.phone AS "tenantPhone"
+      FROM page p
+      LEFT JOIN LATERAL (
+        SELECT t."fullName", t.phone FROM "ContractTenant" ct JOIN "Tenant" t ON t.id = ct."tenantId"
+        WHERE ct."contractId" = p.id AND ct."isPrimary" AND t."ownerId" = ${ownerId}
+        ORDER BY ct."tenantId" LIMIT 1
+      ) tenant ON true
+      ORDER BY ${order(Prisma.raw('p'))}`,
+    prisma.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total ${scope}`,
+  ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return { rows, total, page, pageSize };
 }
 
 export async function getContract(ownerId: number, id: number) {

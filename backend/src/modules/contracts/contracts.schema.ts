@@ -4,6 +4,8 @@
 //   *.controller.ts  nhận req, gọi service, trả res
 //   *.routes.ts      khai báo đường dẫn + middleware
 import { z } from 'zod';
+import { httpIdSchema } from '../../validation/id.schema';
+import { floorQuerySchema } from '../rooms/rooms.schema';
 
 const MAX_DB_INT = 2_147_483_647;
 
@@ -45,6 +47,13 @@ const dateRangeError = {
 export const listContractsQuerySchema = z.object({
   status: contractStatusSchema.optional(),
   buildingId: z.coerce.number().int().positive().optional(),
+  floor: floorQuerySchema.optional(),
+  roomId: httpIdSchema.optional(),
+  q: z.string().trim().max(100).optional(),
+  // Hợp đồng ACTIVE có ngày kết thúc trong N ngày tới (tính theo giờ Việt Nam).
+  expiringWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+  page: httpIdSchema.default('1'),
+  pageSize: z.enum(['5', '10', '25', '50']).default('10').transform(Number),
 });
 
 export const endContractSchema = z.object({
