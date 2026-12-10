@@ -1,6 +1,6 @@
 /** Trang nhập nhanh điện nước theo tòa nhà/tháng; điều phối truy vấn, bản nháp và lưu hàng loạt. */
-import { ArrowRightOutlined, SettingOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Empty, Grid, Select, Skeleton, Table, Tag, Typography } from 'antd';
+import { ArrowRightOutlined, LeftOutlined, RightOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, DatePicker, Empty, Grid, Input, Select, Skeleton, Table, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -22,6 +22,12 @@ import {
   type MeterKind,
   type ReadingField,
 } from './meterReadings.utils';
+
+const pageSize = 10;
+
+function floorLabel(floor: number | null | undefined) {
+  return floor == null ? 'Chưa gán tầng' : `Tầng ${floor}`;
+}
 
 /** Kết nối dữ liệu API với bảng nhập, bộ lọc và phản hồi lưu cho chủ nhà. */
 export default function MeterReadingsPage() {
@@ -46,9 +52,30 @@ export default function MeterReadingsPage() {
   });
 
   const rows = prepareRows(readingsQuery.data ?? [], drafts);
-  const editableRows = rows.filter((row) => !row.locked);
+  const floors = [...new Set(rows.map(({ room }) => room.floor ?? null))];
+  const floorOptions = floors.filter((floor) => floor !== null).sort((a, b) => a - b);
+  const selectedFloor = search.get('floor') ?? '';
+  const roomQuery = search.get('q') ?? '';
+  const query = roomQuery.trim().toLocaleLowerCase('vi');
+  const state = search.get('state') ?? '';
+  const filtered = Boolean(selectedFloor || query || state);
+  const matchingRows = rows.filter((row) => {
+    if (selectedFloor && String(row.room.floor ?? 'unset') !== selectedFloor) return false;
+    if (!row.room.name.toLocaleLowerCase('vi').includes(query)) return false;
+    if (state === 'locked') return row.locked;
+    // Giữ phòng trong kết quả khi đang nhập. Trạng thái chỉ đổi sau khi lưu.
+    const saved = row.current && isReadingValid({ ...row, values: row.current });
+    if (state === 'saved') return !row.locked && saved;
+    if (state === 'needs') return !row.locked && !saved;
+    return true;
+  });
+  const lastPage = Math.max(1, Math.ceil(matchingRows.length / pageSize));
+  const page = Math.min(lastPage, Math.max(1, Number.parseInt(search.get('page') ?? '', 10) || 1));
+  const offset = (page - 1) * pageSize;
+  const pageRows = matchingRows.slice(offset, offset + pageSize);
+  const editableRows = matchingRows.filter((row) => !row.locked);
   const incompleteCount = editableRows.filter((row) => !isReadingValid(row)).length;
-  const lockedCount = rows.length - editableRows.length;
+  const totalDrafts = Object.keys(drafts).length;
   const canSave =
     Boolean(buildingId) &&
     editableRows.length > 0 &&
@@ -56,13 +83,22 @@ export default function MeterReadingsPage() {
     !readingsQuery.isFetching &&
     !readingsQuery.isError &&
     !isSaving;
-  const readyForInvoice = rows.length > 0 && incompleteCount === 0
-    && editableRows.every((row) => row.current && !drafts[row.room.id]) && !isSaving && !readingsQuery.isFetching;
+  const readyForInvoice = rows.length > 0 && !isSaving && !readingsQuery.isFetching
+    && rows.every((row) => row.locked || (row.current && !drafts[row.room.id] && isReadingValid(row)));
   const hasError = readingsQuery.isError || buildingsQuery.isError;
   const loading = buildingsQuery.isLoading || (buildingId !== undefined && readingsQuery.isPending);
   const saveHint = incompleteCount > 0
     ? `${incompleteCount} phòng còn thiếu hoặc có chỉ số chưa hợp lệ.`
-    : editableRows.length === 0 ? 'Các phòng trong kỳ này đều đã khóa.' : '';
+    : editableRows.length === 0 ? 'Các phòng trong danh sách này đều đã khóa.'
+      : `Lưu ${editableRows.length} phòng có thể sửa trên mọi trang của danh sách này.`;
+
+  function changeList(key: 'floor' | 'q' | 'state' | 'page', value: string) {
+    const next = new URLSearchParams(search);
+    if (key !== 'page') next.delete('page');
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setSearch(next, { replace: true });
+  }
 
   /** Tải lại cả danh sách tòa nhà và bảng chỉ số khi truy vấn thất bại. */
   function retryLoading() {
@@ -98,6 +134,7 @@ export default function MeterReadingsPage() {
       render: (_, row) => (
         <div className="reading-room-cell">
           <Typography.Text strong>{row.room.name}</Typography.Text>
+          <Typography.Text type="secondary">{floorLabel(row.room.floor)}</Typography.Text>
           {row.locked && <Tag>Đã khóa</Tag>}
         </div>
       ),
@@ -109,7 +146,7 @@ export default function MeterReadingsPage() {
   return (
     <section className="page-stack">
       <PageHeading title="Ghi chỉ số điện nước"
-        description="Nhập số công tơ đầu và cuối tháng cho từng phòng để tính lượng điện nước đã dùng khi lập hóa đơn.">
+        description="Nhập chỉ số đầu kỳ và cuối kỳ để tính tiền điện, nước khi lập hóa đơn.">
         <Link className="page-action-link" to={{ pathname: '/buildings', search: billingSearch({ buildingId }).toString() }}>
           <SettingOutlined aria-hidden /> {buildingId ? 'Tùy chỉnh giá điện nước' : 'Đặt giá trong Tòa nhà'}
         </Link>
@@ -154,17 +191,55 @@ export default function MeterReadingsPage() {
       )}
       {!hasError && rows.length > 0 && (
         <Card title={<h2>Chỉ số theo phòng</h2>}>
-          <div className="page-stack">
-            <Typography.Text type="secondary">
-              Số cuối kỳ trừ số đầu kỳ là lượng đã dùng. Số đầu kỳ được gợi ý từ lần ghi trước nếu có.
-            </Typography.Text>
-            {lockedCount > 0 && <Alert type="info" showIcon title={`${lockedCount} phòng đã khóa vì hóa đơn đã phát hành.`} />}
+          <div className="reading-list">
+            <div className="field-row reading-filters">
+              <div className="reading-search">
+                <label htmlFor="reading-room-search">Tìm phòng</label>
+                <Input id="reading-room-search" allowClear prefix={<SearchOutlined aria-hidden />} placeholder="Ví dụ P101"
+                  maxLength={100} value={roomQuery} onChange={(event) => changeList('q', event.target.value)} />
+              </div>
+              <div>
+                <label htmlFor="reading-floor">Tầng</label>
+                <Select id="reading-floor" aria-label="Tầng" value={selectedFloor}
+                  onChange={(value) => changeList('floor', value)} options={[
+                    { value: '', label: 'Tất cả tầng' },
+                    ...floorOptions.map((floor) => ({ value: String(floor), label: floorLabel(floor) })),
+                    ...(floors.includes(null) ? [{ value: 'unset', label: floorLabel(null) }] : []),
+                  ]} />
+              </div>
+              <div>
+                <label htmlFor="reading-status">Trạng thái</label>
+                <Select id="reading-status" aria-label="Trạng thái" value={state}
+                  onChange={(value) => changeList('state', value)} options={[
+                    { value: '', label: 'Tất cả trạng thái' }, { value: 'needs', label: 'Cần nhập hoặc sửa' },
+                    { value: 'saved', label: 'Đã nhập' }, { value: 'locked', label: 'Đã khóa' },
+                  ]} />
+              </div>
+            </div>
+            <div className="reading-list-meta">
+              <Typography.Text type="secondary" role="status">
+                {matchingRows.length ? `${offset + 1}–${offset + pageRows.length} / ${matchingRows.length} phòng` : '0 phòng'}
+                {filtered && ` · ${rows.length} phòng trong kỳ`}
+              </Typography.Text>
+              {lastPage > 1 && <div className="reading-pager" role="group" aria-label="Phân trang phòng">
+                <Button aria-label="Trang trước" icon={<LeftOutlined />} disabled={page === 1}
+                  onClick={() => changeList('page', String(page - 1))} />
+                <span>Trang {page}/{lastPage}</span>
+                <Button aria-label="Trang sau" icon={<RightOutlined />} disabled={page === lastPage}
+                  onClick={() => changeList('page', String(page + 1))} />
+              </div>}
+            </div>
             {saveError && <Alert type="error" showIcon title={saveError} />}
-            {screens.lg === false ? (
+            {pageRows.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có phòng phù hợp.">
+                <Button onClick={() => setSearch(billingSearch({ buildingId, period }), { replace: true })}>Xóa bộ lọc</Button>
+              </Empty>
+            ) : screens.lg === false ? (
               <div className="reading-room-grid" data-meter-grid>
-                {rows.map((row) => (
+                {pageRows.map((row) => (
                   <Card key={row.room.id} size="small" type="inner" title={row.room.name} extra={row.locked && <Tag>Đã khóa</Tag>}>
-                    <div className="page-stack">
+                    <div className="reading-mobile-details">
+                      <Typography.Text type="secondary">{floorLabel(row.room.floor)}</Typography.Text>
                       <div className="reading-fields">{READING_FIELDS.map(({ field }) => renderInput(row, field, true))}</div>
                       <div className="reading-fields">
                         <div>Điện đã dùng <ConsumptionCell row={row} kind="electric" /></div>
@@ -175,22 +250,22 @@ export default function MeterReadingsPage() {
                 ))}
               </div>
             ) : (
-              <Table className="reading-table" bordered rowKey={(row) => row.room.id} dataSource={rows} columns={columns} size="small"
+              <Table className="reading-table" bordered rowKey={(row) => row.room.id} dataSource={pageRows} columns={columns} size="small"
                 rowClassName={(row) => (row.locked ? 'reading-row--locked' : '')}
                 loading={readingsQuery.isFetching} pagination={false} scroll={{ x: 820 }} />
             )}
-            <div className="reading-actions">
+            {pageRows.length > 0 && <div className="reading-actions">
               <Button type="primary" loading={isSaving} disabled={!canSave} aria-describedby={saveHint ? 'reading-save-hint' : undefined}
-                onClick={() => saveReadings(editableRows.map(toReading))}>Lưu tất cả</Button>
+                onClick={() => saveReadings(editableRows.map(toReading))}>{filtered ? 'Lưu các phòng đã lọc' : 'Lưu tất cả'}</Button>
               <Typography.Text id="reading-save-hint" type="secondary" role="status">{saveHint}</Typography.Text>
               {readyForInvoice && (
                 <Link className="page-action-link page-action-link--primary" to={{ pathname: '/invoices', search: billingSearch({ buildingId, period }).toString() }}>
                   Sang Hóa đơn <ArrowRightOutlined aria-hidden />
                 </Link>
               )}
-            </div>
-            {Object.keys(drafts).length > 0 && (
-              <Typography.Text type="secondary">Bản nháp được giữ khi đổi tòa nhà hoặc tháng trên trang này. Hãy lưu trước khi rời trang.</Typography.Text>
+            </div>}
+            {totalDrafts > 0 && (
+              <Typography.Text type="secondary">{totalDrafts} phòng có chỉnh sửa chưa lưu. Bản nháp được giữ khi đổi bộ lọc trên trang này.</Typography.Text>
             )}
           </div>
         </Card>
