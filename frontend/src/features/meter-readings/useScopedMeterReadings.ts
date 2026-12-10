@@ -25,7 +25,7 @@ type ScopeState = Record<string, DraftScope>;
 type ScopeAction =
   | { type: 'edit'; scopeKey: string; roomId: number; field: ReadingField; value: ReadingValue | null }
   | { type: 'start' | 'finish'; scopeKey: string }
-  | { type: 'saved'; scopeKey: string; version: number }
+  | { type: 'saved'; scopeKey: string; version: number; readings: Reading[] }
   | { type: 'failed'; scopeKey: string; version: number; fieldErrors: MeterFieldErrors; error: string };
 
 const EMPTY_SCOPE: DraftScope = { version: 0, drafts: {}, saving: false, fieldErrors: {} };
@@ -53,11 +53,14 @@ function scopeReducer(state: ScopeState, action: ScopeAction): ScopeState {
     case 'finish':
       next = { ...scope, saving: false };
       break;
-    case 'saved':
+    case 'saved': {
       // Phản hồi cũ chỉ được dọn đúng bản nháp đã gửi, không chạm chỉnh sửa mới hơn.
       if (scope.version !== action.version) return state;
-      next = { ...scope, drafts: {}, fieldErrors: {}, error: undefined };
+      const drafts = { ...scope.drafts };
+      for (const { roomId } of action.readings) delete drafts[roomId];
+      next = { ...scope, drafts, fieldErrors: {}, error: undefined };
       break;
+    }
     case 'failed':
       if (scope.version !== action.version) return state;
       next = { ...scope, fieldErrors: action.fieldErrors, error: action.error };
@@ -89,7 +92,7 @@ export function useScopedMeterReadings(buildingId: number | undefined, period: s
         queryKey: ['meter-readings', variables.buildingId, variables.period],
         exact: true,
       });
-      dispatch({ type: 'saved', scopeKey: variables.scopeKey, version: variables.version });
+      dispatch({ type: 'saved', scopeKey: variables.scopeKey, version: variables.version, readings: variables.readings });
       feedback.onSaved(variables);
     },
     onError: async (error, variables) => {

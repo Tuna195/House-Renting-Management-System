@@ -3,7 +3,7 @@ import { api } from './client';
 /** Một dòng chỉ số gửi khi lưu; cùng cấu trúc chỉ số được dùng để hiển thị dữ liệu đã đọc. */
 export interface Reading { roomId: number; electricStart: number; electricEnd: number; waterStart: number; waterEnd: number }
 /** Phòng cùng dữ liệu kỳ hiện tại, lịch sử gần nhất và quyền chỉnh sửa do backend xác định. */
-export interface MeterRow { room: { id: number; name: string }; current: Reading | null; previous: Reading | null; locked: boolean }
+export interface MeterRow { room: { id: number; name: string; floor?: number | null }; current: Reading | null; previous: Reading | null; locked: boolean }
 export const meterApi = {
   /** Lấy bảng chỉ số theo tòa nhà và tháng, trả trực tiếp phần dữ liệu của response. */
   list: (buildingId: number, period: string) => api.get<MeterRow[]>('/meter-readings', { params: { buildingId, period } }).then((r) => r.data),
