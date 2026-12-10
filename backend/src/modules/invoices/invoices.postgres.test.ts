@@ -87,6 +87,36 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     expect(await (await get(`${scope}&page=2`)).json()).toMatchObject({ rows: [], total: 1 });
   });
 
+  it('lọc theo phòng, gợi ý phòng theo tầng và danh sách hợp đồng phân trang chỉ trong dữ liệu của chủ nhà', async () => {
+    const { building, otherOwner, p101, p102, existing } = demo!;
+    await db.room.update({ where: { id: p101.roomId }, data: { floor: 1 } });
+    const api = (path: string, user = demo!.owner) => fetch(baseUrl.replace('/invoices', '') + path,
+      { headers: { Authorization: `Bearer ${signToken(user)}` } }).then(async (response) => ({ status: response.status, body: await response.json() }));
+
+    expect((await api(`/rooms/floors?buildingId=${building.id}`)).body).toEqual([1, null]);
+    expect((await api(`/rooms/floors?buildingId=${building.id}`, otherOwner)).body).toEqual([]);
+    const unset = await api(`/rooms/options?buildingId=${building.id}&floor=unset&q=p10`);
+    expect(unset.body.map(({ name }: { name: string }) => name)).toEqual(['P102', 'P103']);
+    // Phòng đang chọn được giữ trong gợi ý nhưng vẫn phải đúng tầng.
+    const keep = await api(`/rooms/options?buildingId=${building.id}&floor=1&q=zzz&roomId=${p101.roomId}`);
+    expect(keep.body).toEqual([expect.objectContaining({ id: p101.roomId, name: 'P101', floor: 1 })]);
+    expect((await api(`/rooms/options?buildingId=${building.id}&floor=unset&q=zzz&roomId=${p101.roomId}`)).body).toEqual([]);
+    expect((await api(`/rooms/options?buildingId=${building.id}`, otherOwner)).body).toEqual([]);
+    expect((await api(`/rooms/options?buildingId=${building.id}&floor=-1`)).status).toBe(400);
+
+    const byRoom = await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&status=ACTIVE&roomId=${p102.roomId}&pageSize=5`);
+    expect(await byRoom.json()).toMatchObject({ total: 1, pageSize: 5, rows: [{ id: existing.id, roomName: 'P102' }] });
+    expect((await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&roomId=${p101.roomId}`)).status).toBe(200);
+
+    const contracts = await api(`/contracts?buildingId=${building.id}&floor=unset&pageSize=5`);
+    expect(contracts.body).toMatchObject({ total: 2, page: 1, pageSize: 5 });
+    expect(contracts.body.rows.map(({ roomName }: { roomName: string }) => roomName).sort()).toEqual(['P102', 'P103']);
+    expect((await api(`/contracts?buildingId=${building.id}&roomId=${p101.roomId}`)).body).toMatchObject({
+      total: 1, rows: [{ id: p101.id, roomName: 'P101', floor: 1, tenantName: expect.any(String) }],
+    });
+    expect((await api(`/contracts?buildingId=${building.id}`, otherOwner)).body).toMatchObject({ total: 0, rows: [] });
+  });
+
   it('phát hành lặp lại cùng mã đợt chỉ gửi một thông báo và xử lý hóa đơn 0 đồng', async () => {
     const { building, p101, tenantUser } = demo!;
     const free = await db.invoice.create({ data: {
@@ -140,7 +170,7 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     const list = await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&status=DRAFT`);
     expect(list.status).toBe(200);
     expect(await list.json()).toMatchObject({
-      total: 2, page: 1, pageSize: 25,
+      total: 2, page: 1, pageSize: 10,
       rows: expect.arrayContaining([expect.objectContaining({
         id: draft.id, totalAmount: DEMO_TOTAL, roomName: 'P101', tenantName: tenant.fullName,
         dueDate: '2026-11-04T17:00:00.000Z', settledAt: null,

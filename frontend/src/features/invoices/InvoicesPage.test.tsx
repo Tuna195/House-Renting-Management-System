@@ -7,10 +7,12 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildingsApi } from '../../api/buildings';
 import { invoicesApi } from '../../api/invoices';
+import { roomsApi } from '../../api/rooms';
 import type { InvoiceIssue, InvoiceListResult, InvoiceListRow, InvoicePreviewSummary } from '../../types';
 import InvoicesPage from './InvoicesPage';
 
 vi.mock('../../api/buildings', () => ({ buildingsApi: { list: vi.fn() } }));
+vi.mock('../../api/rooms', () => ({ roomsApi: { floors: vi.fn(), options: vi.fn() } }));
 vi.mock('../../api/invoices', () => ({ invoicesApi: {
   list: vi.fn(), get: vi.fn(), roomOptions: vi.fn(), preflight: vi.fn(), preflightReady: vi.fn(), preflightIssues: vi.fn(), generate: vi.fn(), issueBulk: vi.fn(),
 } }));
@@ -33,8 +35,8 @@ const invoice: InvoiceListRow = {
 
 function listResult(rows: InvoiceListRow[], total = rows.length): InvoiceListResult {
   return {
-    rows, total, page: 1, pageSize: 25,
-    summary: { draft: 1, due: 1, paid: 1, cancelled: 1, invoiced: 7_880_000, collected: 4_880_000, remaining: 3_000_000, floors: [0, 1] },
+    rows, total, page: 1, pageSize: 10,
+    summary: { draft: 1, due: 1, paid: 1, cancelled: 1, invoiced: 7_880_000, collected: 4_880_000, remaining: 3_000_000 },
   };
 }
 
@@ -57,6 +59,8 @@ beforeEach(() => {
   vi.mocked(buildingsApi.list).mockResolvedValue([buildingA, buildingB]);
   vi.mocked(invoicesApi.list).mockResolvedValue(listResult([invoice]));
   vi.mocked(invoicesApi.roomOptions).mockResolvedValue([]);
+  vi.mocked(roomsApi.floors).mockResolvedValue([1, 2, null]);
+  vi.mocked(roomsApi.options).mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -95,7 +99,7 @@ function typeMonth(input: HTMLElement, value: string) {
   fireEvent.blur(input);
 }
 
-it('chỉ gọi danh sách khi đã chọn cả tòa nhà lẫn kỳ, mỗi trang 25 hóa đơn', async () => {
+it('chỉ gọi danh sách khi đã chọn cả tòa nhà lẫn kỳ, mặc định 10 hóa đơn mỗi trang', async () => {
   const current = dayjs().format('YYYY-MM');
   const prev = dayjs(`${current}-01`).subtract(1, 'month').format('YYYY-MM');
   renderPage(`/invoices?period=${current}`);
@@ -108,10 +112,12 @@ it('chỉ gọi danh sách khi đã chọn cả tòa nhà lẫn kỳ, mỗi tran
   const button = await screen.findByRole('button', { name: /P101/ });
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Phòng', 'Tổng tiền']);
   expect(button.textContent).toBe('P101');
-  expect(screen.getByText('Mã HD71-202610-1')).toBeDefined();
-  expect(screen.getByText('Ngày tạo 01/11/2026')).toBeDefined();
+  expect(screen.getByText('Mã HD71-202610-1 · Tạo 01/11/2026')).toBeDefined();
+  expect(screen.getByText('Tổng số tiền phải thu')).toBeDefined();
+  expect(screen.getByText('Tổng số tiền đã thu')).toBeDefined();
+  expect(screen.getByText('Tổng số tiền còn phải thu')).toBeDefined();
   expect(invoicesApi.list).toHaveBeenLastCalledWith(
-    expect.objectContaining({ buildingId: 4, period: prev, page: 1, pageSize: 25 }), expect.any(AbortSignal),
+    expect.objectContaining({ buildingId: 4, period: prev, page: 1, pageSize: 10 }), expect.any(AbortSignal),
   );
   expect(screen.queryByRole('button', { name: 'Xem tất cả kỳ' })).toBeNull();
 });
@@ -132,7 +138,7 @@ it('gửi trạng thái, từ khóa và trang đến máy chủ', async () => {
   expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'CANCELLED', page: 1 }), expect.any(AbortSignal));
 
   await selectOption(screen, 'Trạng thái hóa đơn', 'Đang hiệu lực (3)');
-  fireEvent.change(screen.getByRole('textbox', { name: 'Tìm phòng hoặc khách thuê' }), { target: { value: 'thai' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Tìm khách thuê' }), { target: { value: 'thai' } });
   await vi.advanceTimersByTimeAsync(300);
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'thai', page: 1 }), expect.any(AbortSignal)));
   expect(await screen.findByRole('button', { name: /P101/ })).toBeDefined();
@@ -150,7 +156,8 @@ it('mở và đóng chi tiết hóa đơn ngay trên danh sách, giữ nguyên b
   });
   renderPage(url);
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Hóa đơn phòng P101' }));
+  const trigger = await screen.findByRole('button', { name: 'Hóa đơn phòng P101' });
+  fireEvent.click(trigger);
   await waitFor(() => expect(invoicesApi.get).toHaveBeenCalledWith(10));
   const detail = within(await screen.findByRole('dialog'));
   expect(await detail.findByText(invoice.paymentCode)).toBeDefined();
@@ -159,7 +166,59 @@ it('mở và đóng chi tiết hóa đơn ngay trên danh sách, giữ nguyên b
   fireEvent.click(detail.getByRole('button', { name: 'Đóng chi tiết hóa đơn' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByTestId('current-url').textContent).toBe(url);
+  expect(document.activeElement).toBe(trigger);
+
+  // Esc cũng đóng được (hộp thoại con ẩn không được nuốt phím Esc) và trả focus về nút phòng.
+  fireEvent.click(trigger);
+  await screen.findByRole('dialog');
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', code: 'Escape', keyCode: 27 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.getByTestId('current-url').textContent).toBe(url);
   expect(invoicesApi.list).toHaveBeenCalledTimes(1);
+});
+
+it('lọc Tòa nhà → Tầng → Phòng ở server, đổi tầng xóa phòng, đổi 5/10 dòng về trang 1', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let resolveStale: (rooms: { id: number; name: string; floor: number | null; baseRent: number; maxOccupants: number }[]) => void = () => {};
+  vi.mocked(roomsApi.options).mockImplementation(({ floor, q }) => {
+    if (floor === 1 && q === 'p1') return new Promise((resolve) => { resolveStale = resolve; });
+    if (floor === 'unset') return Promise.resolve([{ id: 108, name: 'P108', floor: null, baseRent: 1, maxOccupants: 2 }]);
+    return Promise.resolve([{ id: 201, name: 'P201', floor: 2, baseRent: 1, maxOccupants: 2 }]);
+  });
+  vi.mocked(invoicesApi.list).mockResolvedValue(listResult([invoice], 12));
+  // URL cũ dùng pageSize=25 vẫn mở được, đưa về 10.
+  renderPage('/invoices?buildingId=4&period=2026-10&pageSize=25&page=3');
+  await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pageSize: 10, page: 3, floor: undefined, roomId: undefined }), expect.any(AbortSignal)));
+
+  await selectOption(screen, 'Tầng', 'Tầng 1');
+  // Gõ tìm phòng ở tầng 1, rồi đổi sang "Chưa gán tầng" khi request cũ chưa xong.
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Phòng' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Phòng' }), { target: { value: 'p1' } });
+  await vi.advanceTimersByTimeAsync(300);
+  await waitFor(() => expect(roomsApi.options).toHaveBeenCalledWith(expect.objectContaining({ buildingId: 4, floor: 1, q: 'p1' }), expect.any(AbortSignal)));
+  const staleSignal = vi.mocked(roomsApi.options).mock.calls.at(-1)![1];
+  await selectOption(screen, 'Tầng', 'Chưa gán tầng');
+  expect(screen.getByTestId('current-url').textContent).toBe('/invoices?buildingId=4&period=2026-10&pageSize=25&floor=unset');
+  resolveStale([{ id: 999, name: 'P1-cũ', floor: 1, baseRent: 1, maxOccupants: 2 }]);
+  await selectOption(screen, 'Phòng', 'P108');
+  expect(staleSignal?.aborted).toBe(true);
+  expect(screen.queryByText('P1-cũ')).toBeNull();
+  await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ floor: 'unset', roomId: 108, page: 1 }), expect.any(AbortSignal)));
+
+  // Đổi tầng thì xóa phòng đã chọn.
+  await selectOption(screen, 'Tầng', 'Tầng 2');
+  expect(screen.getByTestId('current-url').textContent).toBe('/invoices?buildingId=4&period=2026-10&pageSize=25&floor=2');
+
+  await selectOption(screen, 'Tầng', 'Tất cả tầng');
+  await screen.findByText('Hiển thị 1–10 / 12 hóa đơn');
+  fireEvent.mouseDown(document.querySelector('.ant-pagination-options [role="combobox"]')!);
+  expect(screen.getAllByText(/^(5|10) \//, { selector: '.ant-select-item-option-content' }).map(({ textContent }) => textContent?.split(' ')[0])).toEqual(['5', '10']);
+  fireEvent.click(screen.getByText(/^5 \//, { selector: '.ant-select-item-option-content' }));
+  await waitFor(() => expect(screen.getByTestId('current-url').textContent).toBe('/invoices?buildingId=4&period=2026-10&pageSize=5'));
+  expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 5, page: 1 }), expect.any(AbortSignal));
 });
 
 it('chặn kỳ không cụ thể và hủy yêu cầu danh sách cũ khi đổi trạng thái', async () => {

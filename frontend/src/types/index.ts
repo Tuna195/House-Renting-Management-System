@@ -263,7 +263,7 @@ export interface InvoiceListResult {
   pageSize: number;
   summary: {
     draft: number; due: number; paid: number; cancelled: number;
-    invoiced: number; collected: number; remaining: number; floors: (number | null)[];
+    invoiced: number; collected: number; remaining: number;
   };
 }
 

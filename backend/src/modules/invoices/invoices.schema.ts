@@ -1,6 +1,7 @@
 import { InvoiceItemType, InvoiceStatus } from '@prisma/client';
 import { z } from 'zod';
 import { databaseIdSchema, httpIdSchema } from '../../validation/id.schema';
+import { floorQuerySchema } from '../rooms/rooms.schema';
 
 const periodSchema = z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/, 'Kỳ phải có định dạng YYYY-MM');
 const MAX_MONEY = 2_147_483_647;
@@ -31,9 +32,11 @@ export const invoiceFiltersSchema = buildingPeriodSchema.extend({
   buildingId: httpIdSchema,
   status: z.union([z.nativeEnum(InvoiceStatus), z.literal('ACTIVE'), z.literal('DUE')]).default('ACTIVE'),
   q: z.string().trim().max(100).optional(),
-  floor: z.union([z.literal('unset'), z.literal('0').transform(() => 0), httpIdSchema]).optional(),
+  floor: floorQuerySchema.optional(),
+  roomId: httpIdSchema.optional(),
   page: httpIdSchema.default('1'),
-  pageSize: z.enum(['25', '50']).default('25').transform(Number),
+  // 25/50 vẫn nhận để URL cũ không lỗi; giao diện chỉ còn 5 và 10.
+  pageSize: z.enum(['5', '10', '25', '50']).default('10').transform(Number),
 }).strict();
 
 export const invoiceRoomOptionsSchema = z.object({
