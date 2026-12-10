@@ -20,10 +20,11 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ConfigProvider locale={viVN} theme={{ token: {
-        colorPrimary: '#1677ff',
+        colorPrimary: '#0958d9', // #1677ff chỉ đạt 4.1:1 với chữ trắng, dưới chuẩn WCAG AA 4.5:1
         colorLink: '#0958d9',
         colorLinkHover: '#003eb3',
         colorTextDescription: 'rgba(0, 0, 0, 0.65)',
+        colorTextPlaceholder: 'rgba(0, 0, 0, 0.56)', // mặc định 0.25 chỉ đạt 1.8:1, dưới chuẩn AA 4.5:1
         borderRadius: 8,
       } }}>
         <AntApp>

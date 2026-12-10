@@ -19,7 +19,7 @@ import { InvoiceDetail } from './InvoiceDetailPage';
 import { InvoiceGenerateModal } from './InvoiceGenerateModal';
 
 const tabs = [
-  { key: 'ACTIVE', label: 'Đang hiệu lực' },
+  { key: 'ACTIVE', label: 'Tất cả' },
   { key: 'DUE', label: 'Cần thu' },
   { key: 'DRAFT', label: 'Nháp' },
   { key: 'PAID', label: 'Đã đóng' },
@@ -37,7 +37,7 @@ function InvoiceSearch({ value, onSearch }: { value: string; onSearch: (query: s
     const timer = setTimeout(() => onSearch(input.trim()), 250);
     return () => clearTimeout(timer);
   }, [input, value, onSearch]);
-  return <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm khách thuê…"
+  return <Input allowClear prefix={<SearchOutlined aria-hidden />} placeholder="Tìm khách thuê…"
     aria-label="Tìm khách thuê" maxLength={100} value={input}
     onChange={(event) => setInput(event.target.value)} className="invoice-search-input" />;
 }
@@ -64,10 +64,11 @@ export default function InvoicesPage() {
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const [search, setSearch] = useSearchParams();
-  const { buildingId, period } = readBillingSearch(search);
-  const ready = buildingId !== undefined && period !== undefined;
   const currentMonth = dayjs().format('YYYY-MM');
-  const month = period ? dayjs(`${period}-01`) : null;
+  // Mặc định tháng hiện tại như trang Ghi chỉ số, chỉ cần chọn tòa nhà.
+  const { buildingId, period = currentMonth } = readBillingSearch(search);
+  const ready = buildingId !== undefined;
+  const month = dayjs(`${period}-01`);
   const tab = tabs.find(({ key }) => key === search.get('status'))?.key ?? 'ACTIVE';
   const query = search.get('q')?.trim().slice(0, 100) ?? '';
   const floor = buildingId === undefined ? undefined : parseFloor(search.get('floor'));
@@ -167,10 +168,7 @@ export default function InvoicesPage() {
             }}><span className="table-room-name">{row.roomName}</span></Button>
           {!screens.xl && <>
             <div><Status row={row} /></div>
-            <div className="invoice-cell-note">
-              {row.tenantName && <div>{row.tenantName}</div>}
-              <div>Mã {row.paymentCode} · Tạo {formatInvoiceDate(row.createdAt)}</div>
-            </div>
+            {row.tenantName && <div className="invoice-cell-note">{row.tenantName}</div>}
           </>}
         </div>
       ),
@@ -190,10 +188,10 @@ export default function InvoicesPage() {
         </>
       ),
     },
-    { title: 'Ngày tạo', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', dataIndex: 'createdAt', render: formatInvoiceDate },
-    { title: 'Hạn đóng', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', dataIndex: 'dueDate', render: formatInvoiceDate },
-    { title: 'Ngày thu đủ', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', render: (_, row) => row.settledAt ? formatInvoiceDate(row.settledAt) : '—' },
-    { title: 'Trạng thái', responsive: ['xl'], width: 150, align: 'center', render: (_, row) => <Status row={row} /> },
+    { title: 'Ngày tạo', responsive: ['xl'], width: 110, className: 'money-num', dataIndex: 'createdAt', render: formatInvoiceDate },
+    { title: 'Hạn đóng', responsive: ['xl'], width: 110, className: 'money-num', dataIndex: 'dueDate', render: formatInvoiceDate },
+    { title: 'Ngày thu đủ', responsive: ['xl'], width: 110, className: 'money-num', render: (_, row) => row.settledAt ? formatInvoiceDate(row.settledAt) : '—' },
+    { title: 'Trạng thái', responsive: ['xl'], width: 150, render: (_, row) => <Status row={row} /> },
   ];
 
   function countFor(key: InvoiceTab) {
@@ -233,20 +231,15 @@ export default function InvoicesPage() {
             <div className="invoice-period-control">
               <label htmlFor="invoice-period">Kỳ hóa đơn</label>
               <div className="invoice-period-stepper">
-                <Button icon={<LeftOutlined />} aria-label="Tháng trước" disabled={!month}
-                  onClick={() => changeFilters({ period: month?.subtract(1, 'month').format('YYYY-MM') })} />
+                <Button icon={<LeftOutlined />} aria-label="Tháng trước"
+                  onClick={() => changeFilters({ period: month.subtract(1, 'month').format('YYYY-MM') })} />
                 <DatePicker id="invoice-period" aria-label="Kỳ hóa đơn" placeholder="Chọn tháng"
-                  picker="month" format="MM/YYYY" value={month}
+                  picker="month" format="MM/YYYY" value={month} allowClear={false}
                   onChange={(value) => changeFilters({ period: value?.format('YYYY-MM') })} />
-                <Button icon={<RightOutlined />} aria-label="Tháng sau" disabled={!month}
-                  onClick={() => changeFilters({ period: month?.add(1, 'month').format('YYYY-MM') })} />
+                <Button icon={<RightOutlined />} aria-label="Tháng sau"
+                  onClick={() => changeFilters({ period: month.add(1, 'month').format('YYYY-MM') })} />
               </div>
             </div>
-            {ready && <div className="invoice-bulk-control">
-              <Button disabled={!stats?.draft} loading={issueBulk.isPending} onClick={confirmIssue}>
-                Phát hành tất cả nháp{stats?.draft ? ` (${stats.draft})` : ''}
-              </Button>
-            </div>}
           </div>
 
           {selectedBuilding?.waterBillingType === 'PER_PERSON' && (
@@ -265,25 +258,20 @@ export default function InvoicesPage() {
           )}
           {stats && (
             <div className="invoice-summary">
-              <Statistic title="Tổng số tiền phải thu" value={formatVND(stats.invoiced)} className="money-num" />
-              <Statistic title="Tổng số tiền đã thu" value={formatVND(stats.collected)} className="money-num" />
-              <Statistic title="Tổng số tiền còn phải thu" value={formatVND(stats.remaining)}
+              <Statistic title="Phải thu" value={formatVND(stats.invoiced)} className="money-num" />
+              <Statistic title="Đã thu" value={formatVND(stats.collected)} className="money-num" />
+              <Statistic title="Còn nợ" value={formatVND(stats.remaining)}
                 className={`money-num${stats.remaining > 0 ? ' invoice-summary-due' : ''}`} />
             </div>
           )}
-        </div>
-      </Card>
-
-      {ready ? (
-        <Card title={`${selectedBuilding?.name ?? 'Hóa đơn'} · ${formatPeriod(period)}`}>
+          {ready ? <div>
           <div className="invoice-list-header">
             {screens.sm ? (
               <Tabs activeKey={tab} onChange={(status) => changeFilters({ status })} className="invoice-status-tabs"
                 items={tabs.map(({ key, label }) => ({
                   key, label: <span className="invoice-tab-label">{label}
-                    {stats && <Badge count={countFor(key)} overflowCount={99999} showZero
-                      color="var(--ant-color-fill-secondary, #e5e7eb)"
-                      style={{ color: 'var(--ant-color-text-secondary, #3d4654)', boxShadow: 'none' }} />}
+                    {stats && <Badge count={countFor(key)} overflowCount={99999} showZero color="var(--ant-color-fill-secondary)"
+                      style={{ color: 'var(--ant-color-text-secondary)', boxShadow: 'none' }} />}
                   </span>,
                 }))} />
             ) : (
@@ -292,6 +280,9 @@ export default function InvoicesPage() {
                 options={tabs.map(({ key, label }) => ({ value: key, label: stats ? `${label} (${countFor(key)})` : label }))} />
             )}
             <InvoiceSearch key={`${buildingId}:${period}`} value={query} onSearch={changeQuery} />
+            {!!stats?.draft && (
+              <Button loading={issueBulk.isPending} onClick={confirmIssue}>Phát hành tất cả nháp ({stats.draft})</Button>
+            )}
           </div>
 
           {invoices.isError ? (
@@ -306,7 +297,7 @@ export default function InvoicesPage() {
               })}
               loading={invoices.isFetching && !result?.rows.length}
               pagination={{
-                current: page, pageSize, total: result?.total ?? 0,
+                current: page, pageSize, total: result?.total ?? 0, simple: !screens.sm,
                 pageSizeOptions: [5, 10], showSizeChanger: true,
                 showQuickJumper: (result?.total ?? 0) > 100, hideOnSinglePage: (result?.total ?? 0) <= 5,
                 showTotal: (total, [start, end]) => `Hiển thị ${start}–${end} / ${total} hóa đơn`,
@@ -317,10 +308,9 @@ export default function InvoicesPage() {
                   ? 'Không có hóa đơn phù hợp.' : 'Chưa có hóa đơn cho tòa nhà và kỳ đã chọn.'} />,
               }} />
           )}
-        </Card>
-      ) : (
-        <Card><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn tòa nhà và kỳ hóa đơn để xem danh sách." /></Card>
-      )}
+          </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn tòa nhà để xem danh sách hóa đơn." />}
+        </div>
+      </Card>
 
       {detail && <InvoiceDetail key={detail.id} id={String(detail.id)} overlay={{
         open: detail.open,
@@ -328,7 +318,7 @@ export default function InvoicesPage() {
         afterClose: () => setDetail(undefined),
       }} />}
       {generating && (
-        <InvoiceGenerateModal period={period ?? currentMonth} buildingId={buildingId} buildings={buildings.data ?? []}
+        <InvoiceGenerateModal period={period} buildingId={buildingId} buildings={buildings.data ?? []}
           onCreated={(createdPeriod, createdBuildingId) => setSearch(billingSearch({ buildingId: createdBuildingId, period: createdPeriod }), { replace: true })}
           onClose={() => setGenerating(false)} />
       )}

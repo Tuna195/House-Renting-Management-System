@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Collapse, DatePicker, Grid, Modal, Select, Table, Tag, Typography } from 'antd';
-import type { CollapseProps } from 'antd';
+import { DownOutlined, RightOutlined } from '@ant-design/icons';
+import { Alert, App, Button, DatePicker, Grid, Modal, Select, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, type To } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { invoicesApi } from '../../api/invoices';
@@ -31,8 +31,8 @@ const ISSUE_TITLES: Record<InvoiceIssueCode, string> = {
   PARTIAL_PERIOD: 'Khách vào hoặc trả phòng giữa tháng',
   MISSING_READING: 'Chưa ghi số điện, nước tháng này',
   ALREADY_EXISTS: 'Đã có hóa đơn tháng này',
-  INVALID_SERVICE: 'Có dịch vụ không thuộc tòa nhà',
-  CALCULATION_ERROR: 'Số liệu điện nước hoặc tiền chưa hợp lệ',
+  INVALID_SERVICE: 'Hợp đồng có dịch vụ không thuộc tòa nhà',
+  CALCULATION_ERROR: 'Không tính được tiền điện nước',
 };
 
 /** Cách khắc phục dễ hiểu và đường dẫn tới đúng trang xử lý. */
@@ -124,6 +124,11 @@ function ReadyTable({ input }: { input: InvoiceGenerationInput }) {
   );
 }
 
+// Hai nhóm hệ thống tự bỏ qua, không chặn việc tạo hóa đơn.
+const SKIPPED: InvoiceIssueCode[] = ['NO_CONTRACT', 'ALREADY_EXISTS'];
+// Lỗi cấp tòa nhà được đếm theo tòa, còn lại theo phòng.
+const BUILDING_LEVEL: InvoiceIssueCode[] = ['INVALID_ELECTRICITY_TIERS', 'WATER_NOT_PER_M3', 'INVALID_DUE_DAY'];
+
 function countsByIssue(counts: InvoiceIssueCounts) {
   return (Object.keys(ISSUE_TITLES) as InvoiceIssueCode[]).flatMap((code) => {
     const count = counts[code];
@@ -131,35 +136,50 @@ function countsByIssue(counts: InvoiceIssueCounts) {
   });
 }
 
-function PreflightSummary({ data, input, onNavigate }: {
-  data: InvoicePreviewSummary; input: InvoiceGenerationInput; onNavigate: () => void;
+function PreflightSummary({ data, input, groupBuilding, onNavigate }: {
+  data: InvoicePreviewSummary; input: InvoiceGenerationInput; groupBuilding?: number; onNavigate: () => void;
 }) {
   const [open, setOpen] = useState<string[]>([]);
   const byIssue = countsByIssue(data.issueCounts);
-  const blockingCount = byIssue.filter(({ code }) => code !== 'ALREADY_EXISTS' && code !== 'NO_CONTRACT')
-    .reduce((sum, { count }) => sum + count, 0);
-  const items: CollapseProps['items'] = [
-    {
-      key: 'READY',
-      collapsible: data.readyCount ? undefined : 'disabled',
-      showArrow: data.readyCount > 0,
-      label: <Typography.Text strong>{data.readyCount
-        ? `${data.readyCount} phòng sẵn sàng · tổng dự kiến ${formatVND(data.totalAmount)}`
-        : 'Chưa có phòng nào sẵn sàng tạo hóa đơn'}</Typography.Text>,
-      children: open.includes('READY') && <ReadyTable input={input} />,
-    },
-    ...byIssue.map(({ code, count }) => ({
-      key: code,
-      label: <div className="preflight-row-title">
-        <Typography.Text strong>{ISSUE_TITLES[code]}</Typography.Text>
-        <Tag>{count}</Tag>
-      </div>,
-      children: open.includes(code) && <IssueTable input={input} code={code} onNavigate={onNavigate} />,
-    })),
-  ];
-  return <div className="preflight-surface">
-    {blockingCount > 0 && <Typography.Text strong>{blockingCount} việc cần làm trước</Typography.Text>}
-    <Collapse className="preflight-collapse" size="small" items={items} activeKey={open} onChange={setOpen} />
+  const blocking = byIssue.filter(({ code }) => !SKIPPED.includes(code));
+  const skipped = byIssue.filter(({ code }) => SKIPPED.includes(code));
+  // Không dùng Collapse: link sửa nằm cạnh nút mở rộng, không lồng trong nút (WCAG 4.1.2).
+  const row = (key: string, label: ReactNode, body: ReactNode, action?: ReactNode) => {
+    const expanded = open.includes(key);
+    return (
+      <li key={key}>
+        <div className="preflight-row">
+          <Button type="text" icon={expanded ? <DownOutlined aria-hidden /> : <RightOutlined aria-hidden />} aria-expanded={expanded}
+            onClick={() => setOpen(expanded ? open.filter((item) => item !== key) : [...open, key])}>{label}</Button>
+          {action}
+        </div>
+        {expanded && <div className="preflight-row-body">{body}</div>}
+      </li>
+    );
+  };
+  const issueRow = ({ code, count }: { code: InvoiceIssueCode; count: number }, withAction: boolean) => row(code,
+    <span><span>{ISSUE_TITLES[code]}</span> <Typography.Text type="secondary">· {count} {BUILDING_LEVEL.includes(code) ? 'tòa nhà' : 'phòng'}</Typography.Text></span>,
+    <IssueTable input={input} code={code} onNavigate={onNavigate} />,
+    // Link sửa cả nhóm trỏ tới tòa nhà đang chọn; chưa chọn tòa thì mở từng dòng để sửa.
+    withAction && groupBuilding !== undefined && (
+      <Link onClick={onNavigate}
+        to={ISSUE_FIXES[code].to({ code, message: '', building: { id: groupBuilding, name: '' }, room: null, contractId: null }, input.period)}>
+        {ISSUE_FIXES[code].action}
+      </Link>
+    ));
+  return <div className="page-stack">
+    {data.readyCount > 0 ? <ul className="preflight-list">{row('READY',
+      <Typography.Text strong>{data.readyCount} phòng sẵn sàng · tổng dự kiến {formatVND(data.totalAmount)}</Typography.Text>,
+      <ReadyTable input={input} />)}</ul>
+      : <Typography.Text strong>Chưa có phòng nào sẵn sàng tạo hóa đơn</Typography.Text>}
+    {blocking.length > 0 && <section className="page-stack" aria-label="Cần xử lý">
+      <Typography.Text strong>Cần xử lý trước khi tạo hóa đơn</Typography.Text>
+      <ul className="preflight-list">{blocking.map((item) => issueRow(item, true))}</ul>
+    </section>}
+    {skipped.length > 0 && <section className="page-stack" aria-label="Tự bỏ qua">
+      <Typography.Text type="secondary">Tự bỏ qua, không cần làm gì</Typography.Text>
+      <ul className="preflight-list">{skipped.map((item) => issueRow(item, false))}</ul>
+    </section>}
   </div>;
 }
 
@@ -232,7 +252,7 @@ export function InvoiceGenerateModal({ period: initialPeriod, buildingId: initia
 
   let primaryLabel: string;
   if (isInitialLoading) primaryLabel = 'Đang kiểm tra…';
-  else if (eligibleCount === 0) primaryLabel = 'Không có phòng để tạo';
+  else if (eligibleCount === 0) primaryLabel = 'Tạo hóa đơn nháp';
   else primaryLabel = `Tạo ${eligibleCount} hóa đơn nháp`;
 
   const primaryDisabled = isInitialLoading || isRefreshing || preflight.isError || eligibleCount === 0;
@@ -328,6 +348,7 @@ export function InvoiceGenerateModal({ period: initialPeriod, buildingId: initia
               key={debouncedKey}
               data={preflight.data}
               input={debouncedInput}
+              groupBuilding={buildingId}
               onNavigate={onClose}
             />
           )}

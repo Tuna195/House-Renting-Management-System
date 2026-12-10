@@ -99,11 +99,11 @@ function typeMonth(input: HTMLElement, value: string) {
   fireEvent.blur(input);
 }
 
-it('chỉ gọi danh sách khi đã chọn cả tòa nhà lẫn kỳ, mặc định 10 hóa đơn mỗi trang', async () => {
+it('chỉ gọi danh sách khi đã chọn tòa nhà, mặc định 10 hóa đơn mỗi trang', async () => {
   const current = dayjs().format('YYYY-MM');
   const prev = dayjs(`${current}-01`).subtract(1, 'month').format('YYYY-MM');
   renderPage(`/invoices?period=${current}`);
-  expect(screen.getByText('Chọn tòa nhà và kỳ hóa đơn để xem danh sách.')).toBeDefined();
+  expect(screen.getByText('Chọn tòa nhà để xem danh sách hóa đơn.')).toBeDefined();
   expect(invoicesApi.list).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Tháng trước' }));
@@ -112,10 +112,9 @@ it('chỉ gọi danh sách khi đã chọn cả tòa nhà lẫn kỳ, mặc đ�
   const button = await screen.findByRole('button', { name: /P101/ });
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Phòng', 'Tổng tiền']);
   expect(button.textContent).toBe('P101');
-  expect(screen.getByText('Mã HD71-202610-1 · Tạo 01/11/2026')).toBeDefined();
-  expect(screen.getByText('Tổng số tiền phải thu')).toBeDefined();
-  expect(screen.getByText('Tổng số tiền đã thu')).toBeDefined();
-  expect(screen.getByText('Tổng số tiền còn phải thu')).toBeDefined();
+  expect(screen.getByText('Phải thu')).toBeDefined();
+  expect(screen.getByText('Đã thu')).toBeDefined();
+  expect(screen.getByText('Còn nợ')).toBeDefined();
   expect(invoicesApi.list).toHaveBeenLastCalledWith(
     expect.objectContaining({ buildingId: 4, period: prev, page: 1, pageSize: 10 }), expect.any(AbortSignal),
   );
@@ -137,7 +136,7 @@ it('gửi trạng thái, từ khóa và trang đến máy chủ', async () => {
   expect(await screen.findByRole('button', { name: /P103/ })).toBeDefined();
   expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'CANCELLED', page: 1 }), expect.any(AbortSignal));
 
-  await selectOption(screen, 'Trạng thái hóa đơn', 'Đang hiệu lực (3)');
+  await selectOption(screen, 'Trạng thái hóa đơn', 'Tất cả (3)');
   fireEvent.change(screen.getByRole('textbox', { name: 'Tìm khách thuê' }), { target: { value: 'thai' } });
   await vi.advanceTimersByTimeAsync(300);
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'thai', page: 1 }), expect.any(AbortSignal)));
@@ -221,14 +220,18 @@ it('lọc Tòa nhà → Tầng → Phòng ở server, đổi tầng xóa phòng,
   expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 5, page: 1 }), expect.any(AbortSignal));
 });
 
-it('chặn kỳ không cụ thể và hủy yêu cầu danh sách cũ khi đổi trạng thái', async () => {
+it('kỳ không hợp lệ về tháng hiện tại và hủy yêu cầu danh sách cũ khi đổi trạng thái', async () => {
   vi.mocked(invoicesApi.list).mockImplementation(({ status }) => status === 'ACTIVE'
     ? new Promise(() => {}) : Promise.resolve(listResult([invoice])));
   renderPage('/invoices?buildingId=4&period=all');
-  expect(invoicesApi.list).not.toHaveBeenCalled();
+  await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ period: dayjs().format('YYYY-MM') }), expect.any(AbortSignal),
+  ));
   typeMonth(screen.getByLabelText('Kỳ hóa đơn'), '10/2026');
-  await waitFor(() => expect(invoicesApi.list).toHaveBeenCalledTimes(1));
-  const signal = vi.mocked(invoicesApi.list).mock.calls[0][1];
+  await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(
+    expect.objectContaining({ period: '2026-10' }), expect.any(AbortSignal),
+  ));
+  const signal = vi.mocked(invoicesApi.list).mock.lastCall?.[1];
   expect(signal?.aborted).toBe(false);
   await selectOption(screen, 'Trạng thái hóa đơn', 'Nháp');
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith(
@@ -259,12 +262,13 @@ it('gom nhóm tóm tắt preflight (tách ALREADY_EXISTS và NO_CONTRACT khỏi 
 
   expect(await dialog.findByText(/1 phòng sẵn sàng · tổng dự kiến/)).toBeDefined();
   expect(dialog.getByText('Phòng trống (chưa cho thuê)')).toBeDefined();
-  expect(dialog.getByText('3 việc cần làm trước')).toBeDefined();
+  expect(dialog.getByText('Cần xử lý trước khi tạo hóa đơn')).toBeDefined();
   expect(invoicesApi.preflightIssues).not.toHaveBeenCalled();
 
   fireEvent.click(dialog.getByText('Chưa ghi số điện, nước tháng này'));
-  const readingLinks = await dialog.findAllByRole('link', { name: 'Ghi số điện nước' });
-  expect(readingLinks).toHaveLength(2);
+  // 1 link sửa cả nhóm trên tiêu đề + 1 link cho mỗi phòng trong bảng.
+  await waitFor(() => expect(dialog.getAllByRole('link', { name: 'Ghi số điện nước' })).toHaveLength(3));
+  const readingLinks = dialog.getAllByRole('link', { name: 'Ghi số điện nước' });
   expect(readingLinks[0].getAttribute('href')).toBe('/meter-readings?buildingId=4&period=2026-10');
   expect(invoicesApi.preflightIssues).toHaveBeenCalledWith(
     { scope: 'BUILDING', buildingId: 4, period: '2026-10' }, 'MISSING_READING', 1, expect.any(AbortSignal),
@@ -295,7 +299,7 @@ it('suy ra đúng 4 phạm vi (ALL_BUILDINGS, BUILDING, ROOM, ROOMS), khóa ô P
   await waitFor(() => expect(invoicesApi.preflight).toHaveBeenLastCalledWith({ scope: 'ALL_BUILDINGS', period: '2026-10' }, expect.any(AbortSignal)));
   const roomSelect = dialog.getByRole<HTMLInputElement>('combobox', { name: 'Phòng' });
   expect(roomSelect.disabled).toBe(true);
-  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Không có phòng để tạo' }).disabled).toBe(true);
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Tạo hóa đơn nháp' }).disabled).toBe(true);
 
   await selectOption(dialogEl, 'Tòa nhà', 'Tòa A');
   await vi.advanceTimersByTimeAsync(450);
@@ -364,7 +368,7 @@ it('đủ 4 nhãn nút chính và ô kỳ đọc tên "Kỳ hóa đơn" (WCAG 2.
   expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Đang kiểm tra…' }).disabled).toBe(true);
 
   pending[1](emptyPreview);
-  expect((await dialog.findByRole<HTMLButtonElement>('button', { name: 'Không có phòng để tạo' })).disabled).toBe(true);
+  expect((await dialog.findByRole<HTMLButtonElement>('button', { name: 'Tạo hóa đơn nháp' })).disabled).toBe(true);
 });
 
 it('sau khi tạo thành công ở kỳ và tòa khác, trang đồng bộ gọi lại invoicesApi.list đúng kỳ và tòa của modal', async () => {
