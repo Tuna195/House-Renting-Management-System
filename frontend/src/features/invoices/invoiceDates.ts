@@ -7,7 +7,7 @@ function vietnamDay(value: Date) {
   return Math.floor((value.getTime() + VIETNAM_OFFSET_MS) / 86_400_000);
 }
 
-export function formatInvoiceDueDate(value: string) {
+export function formatInvoiceDate(value: string) {
   return vietnamDate.format(new Date(value));
 }
 

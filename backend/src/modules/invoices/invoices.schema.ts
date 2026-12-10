@@ -8,16 +8,49 @@ const moneySchema = z.number().int('Số tiền phải là số nguyên').min(-M
 const dateTimeSchema = z.string().datetime({ offset: true, message: 'Thời gian không hợp lệ' }).transform((value) => new Date(value));
 const noteSchema = z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự');
 
-export const generateInvoicesSchema = z.object({
+/** Phạm vi 1 tòa nhà + kỳ: dùng cho phát hành lô và payload tạo hóa đơn kiểu cũ. */
+export const buildingPeriodSchema = z.object({
   buildingId: databaseIdSchema,
   period: periodSchema,
 }).strict();
 
-export const invoiceFiltersSchema = z.object({
-  buildingId: httpIdSchema.optional(),
-  period: periodSchema.optional(),
-  status: z.nativeEnum(InvoiceStatus).optional(),
+const scopes = z.discriminatedUnion('scope', [
+  z.object({ scope: z.literal('ROOM'), roomId: databaseIdSchema, period: periodSchema }).strict(),
+  z.object({ scope: z.literal('ROOMS'), roomIds: z.array(databaseIdSchema).min(1, 'Chọn ít nhất 1 phòng').max(500), period: periodSchema }).strict(),
+  z.object({ scope: z.literal('BUILDING'), buildingId: databaseIdSchema, period: periodSchema }).strict(),
+  z.object({ scope: z.literal('ALL_BUILDINGS'), period: periodSchema }).strict(),
+]);
+
+// Payload cũ { buildingId, period } không có scope được hiểu là BUILDING.
+export const generateInvoicesSchema = z.preprocess(
+  (body) => (body && typeof body === 'object' && !('scope' in body) ? { ...body, scope: 'BUILDING' } : body),
+  scopes,
+);
+
+export const invoiceFiltersSchema = buildingPeriodSchema.extend({
+  buildingId: httpIdSchema,
+  status: z.union([z.nativeEnum(InvoiceStatus), z.literal('ACTIVE'), z.literal('DUE')]).default('ACTIVE'),
+  q: z.string().trim().max(100).optional(),
+  floor: z.union([z.literal('unset'), z.literal('0').transform(() => 0), httpIdSchema]).optional(),
+  page: httpIdSchema.default('1'),
+  pageSize: z.enum(['25', '50']).default('25').transform(Number),
 }).strict();
+
+export const invoiceRoomOptionsSchema = z.object({
+  buildingId: httpIdSchema,
+  q: z.string().trim().max(100).default(''),
+}).strict();
+
+export const invoicePreflightQuerySchema = z.object({
+  group: z.enum([
+    'SUMMARY', 'READY', 'INVALID_ELECTRICITY_TIERS', 'WATER_NOT_PER_M3', 'INVALID_DUE_DAY',
+    'NO_CONTRACT', 'MULTIPLE_CONTRACTS', 'PARTIAL_PERIOD', 'MISSING_READING', 'ALREADY_EXISTS',
+    'INVALID_SERVICE', 'CALCULATION_ERROR',
+  ]).optional(),
+  page: httpIdSchema.default('1'),
+}).strict();
+
+export const invoiceIssueRunSchema = buildingPeriodSchema.extend({ runId: z.string().uuid() });
 
 const invoiceItemSchema = z.object({
   type: z.nativeEnum(InvoiceItemType),
@@ -52,8 +85,11 @@ export const recordPaymentSchema = z.object({
 export const cancelInvoiceSchema = z.object({ note: noteSchema.optional() }).strict().default({});
 
 export const invoiceParamsSchema = z.object({ id: httpIdSchema });
-export type GenerateInvoicesInput = z.infer<typeof generateInvoicesSchema>;
+export type BuildingPeriodInput = z.infer<typeof buildingPeriodSchema>;
+export type GenerateInvoicesInput = z.infer<typeof scopes>;
 export type InvoiceFilters = z.infer<typeof invoiceFiltersSchema>;
+export type InvoicePreflightQuery = z.infer<typeof invoicePreflightQuerySchema>;
+export type InvoiceIssueRunInput = z.infer<typeof invoiceIssueRunSchema>;
 export type UpdateDraftInput = z.infer<typeof updateDraftSchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;

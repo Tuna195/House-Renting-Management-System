@@ -6,7 +6,7 @@ import { getErrorMessage } from '../api/client';
 import { portalApi } from '../api/portal';
 import { InvoiceStatusTag } from '../components/InvoiceStatusTag';
 import { useAuth } from '../features/auth/AuthContext';
-import { formatInvoiceDueDate, isInvoiceOverdue } from '../features/invoices/invoiceDates';
+import { formatInvoiceDate, isInvoiceOverdue } from '../features/invoices/invoiceDates';
 import { formatPeriod, formatVND } from '../utils/format';
 
 export default function TenantHomePage() {
@@ -118,7 +118,7 @@ export default function TenantHomePage() {
                 </Typography.Text>
                 <div>
                   <Typography.Text type={latestOverdue && latestUnpaid ? 'danger' : 'secondary'} style={{ fontSize: 13 }}>
-                    Hạn đóng: {formatInvoiceDueDate(latestInvoice.dueDate)}
+                    Hạn đóng: {formatInvoiceDate(latestInvoice.dueDate)}
                   </Typography.Text>
                 </div>
               </div>

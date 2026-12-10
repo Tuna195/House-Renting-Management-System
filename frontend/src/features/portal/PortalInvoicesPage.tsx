@@ -8,7 +8,7 @@ import { portalApi } from '../../api/portal';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import type { PortalInvoiceSummary } from '../../types';
 import { formatPeriod, formatVND } from '../../utils/format';
-import { formatInvoiceDueDate, isInvoiceOverdue } from '../invoices/invoiceDates';
+import { formatInvoiceDate, isInvoiceOverdue } from '../invoices/invoiceDates';
 
 type InvoiceFilter = 'ALL' | 'UNPAID' | 'PAID';
 
@@ -107,7 +107,7 @@ export default function PortalInvoicesPage() {
                 <Flex justify="space-between" align="flex-start" gap={8} wrap="wrap">
                   <div style={{ minWidth: 0 }}>
                     <Typography.Title level={5} style={{ margin: 0 }}>
-                      {formatPeriod(invoice.period)}
+                      {formatPeriod(invoice.period)}{invoice.revision > 1 && ` · Lần ${invoice.revision}`}
                     </Typography.Title>
                     <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                       Phòng {invoice.room.name} · {invoice.building.name}
@@ -136,7 +136,7 @@ export default function PortalInvoicesPage() {
 
                   <Flex vertical align="flex-end" gap={6}>
                     <Typography.Text type={overdue && highlight ? 'danger' : 'secondary'} style={{ fontSize: 13 }}>
-                      Hạn đóng: {formatInvoiceDueDate(invoice.dueDate)}
+                      Hạn đóng: {formatInvoiceDate(invoice.dueDate)}
                     </Typography.Text>
                     <Link to={`/portal/invoices/${invoice.id}`}>
                       <Button type={highlight ? 'primary' : 'default'} size="small" icon={<RightOutlined />} iconPlacement="end">

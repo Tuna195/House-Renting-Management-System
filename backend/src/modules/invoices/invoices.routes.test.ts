@@ -10,12 +10,11 @@ vi.mock('../../config/env', () => ({
 }));
 
 const db = vi.hoisted(() => ({
-  building: { findFirst: vi.fn() },
-  contract: { findMany: vi.fn() },
-  meterReading: { findMany: vi.fn() },
-  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+  building: { findFirst: vi.fn(), findMany: vi.fn() },
+  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
@@ -31,8 +30,8 @@ const tenant = { Authorization: `Bearer ${signToken({ id: 23, role: 'TENANT' })}
 const input = { buildingId: 1, period: '2026-10' };
 const root = '/api/invoices';
 
-function generate(body: object) {
-  return request(`${root}/generate`, {
+function generate(body: object, path = '/generate') {
+  return request(`${root}${path}`, {
     method: 'POST',
     headers: { ...landlord, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -41,7 +40,7 @@ function generate(body: object) {
 
 function expectNoPrismaCalls() {
   [
-    db.building.findFirst, db.contract.findMany, db.meterReading.findMany,
+    db.building.findFirst, db.building.findMany,
     db.invoice.create, db.invoice.findFirst, db.invoice.findMany, db.invoice.updateMany, db.$transaction,
   ].forEach((method) => expect(method).not.toHaveBeenCalled());
 }
@@ -59,15 +58,18 @@ it.each([
 });
 
 it.each([
+  ['', 'buildingId'],
+  ['?buildingId=1', 'period'],
   ['/01', 'id'],
-  ['?buildingId=1e3', 'buildingId'],
-  ['?status=UNKNOWN', 'status'],
+  ['?buildingId=1e3&period=2026-10', 'buildingId'],
+  ['?buildingId=1&period=2026-10&status=UNKNOWN', 'status'],
+  ['?buildingId=1&period=2026-10&pageSize=100', 'pageSize'],
 ])('GET %s trả 400 trước khi vào Prisma', async (suffix, field) => {
   const response = await request(root + suffix, { headers: landlord });
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({
     code: 'VALIDATION_ERROR',
-    details: [expect.objectContaining({ path: [field] })],
+    details: expect.arrayContaining([expect.objectContaining({ path: [field] })]),
   });
   expectNoPrismaCalls();
 });
@@ -75,35 +77,57 @@ it.each([
 it.each([
   { ...input, buildingId: '1' },
   { ...input, totalAmount: 1 },
-])('POST từ chối JSON sai %j trước khi vào Prisma', async (body) => {
+  { scope: 'ROOM', period: '2026-10' },
+  { scope: 'ROOM', roomId: 1, buildingId: 1, period: '2026-10' },
+  { scope: 'ROOMS', roomIds: [], period: '2026-10' },
+  { scope: 'ALL_BUILDINGS', period: '2026-13' },
+  { scope: 'FLOOR', period: '2026-10' },
+])('POST /generate và /preflight từ chối JSON sai %j trước khi vào Prisma', async (body) => {
+  expect((await generate(body, '/preflight')).status).toBe(400);
   const response = await generate(body);
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
   expectNoPrismaCalls();
 });
 
+const buildingRow = (rooms: object[]) => [{
+  id: 1, name: 'Nhà trọ Bách Khoa', invoiceDueDay: 5, waterPrice: 25000, waterBillingType: 'PER_M3',
+  electricityTiers: [{ upTo: null, price: 3000 }],
+  rooms,
+}];
+const readyRoom = {
+  id: 4, name: 'P101',
+  contracts: [{ id: 11, rentPrice: 3000000, services: [], invoices: [], startDate: new Date('2026-10-01T00:00:00+07:00'), endDate: null }],
+  meterReadings: [{ period: input.period, electricStart: 0, electricEnd: 10, waterStart: 0, waterEnd: 1 }],
+};
+
 it.each([
   { created: 1, status: 201 },
   { created: 0, status: 200 },
-])('POST trả $status nếu tạo được $created hóa đơn', async ({ created, status }) => {
-  db.building.findFirst.mockResolvedValue({
-    name: 'Nhà trọ Bách Khoa', invoiceDueDay: 5, waterPrice: 25000, waterBillingType: 'PER_M3',
-    electricityTiers: [{ upTo: null, price: 3000 }],
-  });
-  db.contract.findMany.mockResolvedValue(created ? [{
-    id: 11, roomId: 4, room: { name: 'P101' }, rentPrice: 3000000, services: [], invoices: [],
-    startDate: new Date('2026-10-01T00:00:00+07:00'), endDate: null,
-  }] : []);
-  db.meterReading.findMany.mockResolvedValue([
-    { roomId: 4, period: input.period, electricStart: 0, electricEnd: 10, waterStart: 0, waterEnd: 1 },
-  ]);
+])('POST payload cũ { buildingId, period } trả $status nếu tạo được $created hóa đơn', async ({ created, status }) => {
+  db.building.findMany.mockResolvedValue(buildingRow(created ? [readyRoom] : []));
   db.invoice.create.mockResolvedValue({ id: 47 });
+  db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
   db.$transaction.mockImplementation((transaction) => transaction(db));
 
   const response = await generate(input);
   expect(response.status).toBe(status);
-  expect(await response.json()).toEqual({ created, skipped: [], missingReadings: [] });
+  expect(await response.json()).toEqual({ created, skipped: [] });
   expect(db.$transaction).toHaveBeenCalledTimes(created);
+  expect(db.building.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ownerId: 22, id: 1 } }));
+});
+
+it('POST /preflight theo danh sách phòng trả nhóm đủ điều kiện và nhóm thiếu, không ghi dữ liệu', async () => {
+  db.building.findMany.mockResolvedValue(buildingRow([readyRoom, { ...readyRoom, id: 5, name: 'P102', meterReadings: [] }]));
+  const response = await generate({ scope: 'ROOMS', roomIds: [4, 5], period: input.period }, '/preflight');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    period: input.period,
+    eligible: [{ room: { id: 4, name: 'P101' }, contractId: 11, totalAmount: 3055000 }],
+    issues: [{ code: 'MISSING_READING', room: { id: 5, name: 'P102' }, building: { id: 1, name: 'Nhà trọ Bách Khoa' } }],
+  });
+  expect(db.building.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ownerId: 22, rooms: { some: { id: { in: [4, 5] } } } } }));
+  expect(db.$transaction).not.toHaveBeenCalled();
 });
 
 it('GET chi tiết trả 404 khi service không tìm thấy hóa đơn trong phạm vi chủ nhà', async () => {
@@ -136,6 +160,7 @@ it.each([
   ['POST', '/11/payments', { amount: 1000, method: 'VIETQR' }],
   ['POST', '/11/payments', { amount: 1000, method: 'CASH', paidAt: 'hôm qua' }],
   ['POST', '/issue-bulk', { buildingId: 1 }],
+  ['POST', '/issue-bulk', { scope: 'BUILDING', buildingId: 1, period: '2026-10' }],
   ['POST', '/11/cancel', { reason: 'x' }],
   ['POST', '/01/issue', undefined],
 ])('%s %s từ chối dữ liệu sai %j trước khi vào Prisma', async (method, path, body) => {
