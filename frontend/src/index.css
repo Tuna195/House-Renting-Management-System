@@ -575,6 +575,10 @@ body {
   width: 100%;
 }
 
+.invoice-floor-control {
+  flex: 0 1 160px;
+}
+
 .invoice-bulk-control {
   margin-inline-start: auto;
 }

@@ -12,6 +12,7 @@ export interface InvoiceFilters {
   page: number;
   pageSize: number;
   floor?: number | 'unset';
+  roomId?: number;
   q?: string;
 }
 

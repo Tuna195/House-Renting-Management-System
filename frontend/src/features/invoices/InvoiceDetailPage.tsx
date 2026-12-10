@@ -201,11 +201,12 @@ export function InvoiceDetail({ id, overlay }: {
           <Card title={<h2>Thông tin hóa đơn</h2>}>{details}</Card>
         </Flex>
       )}
-      {data?.status === 'DRAFT' && (
+      {/* Chỉ mount hộp thoại con khi đang mở: bản forceRender ẩn vẫn đứng đầu ngăn xếp portal và nuốt phím Esc của chi tiết. */}
+      {data?.status === 'DRAFT' && dialog === 'draft' && (
         <InvoiceDraftModal open={dialog === 'draft'} invoice={data} submitting={updateDraft.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => updateDraft.mutate(input)} />
       )}
-      {data && remaining > 0 && (
+      {data && remaining > 0 && dialog === 'payment' && (
         <InvoicePaymentModal open={dialog === 'payment'} remaining={remaining} submitting={recordPayment.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => recordPayment.mutate(input)} />
       )}

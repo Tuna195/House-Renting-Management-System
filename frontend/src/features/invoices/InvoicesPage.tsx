@@ -10,6 +10,7 @@ import { getErrorMessage } from '../../api/client';
 import { invoicesApi, type InvoiceFilters } from '../../api/invoices';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import { PageHeading } from '../../components/PageHeading';
+import { FloorSelect, parseFloor, RoomSelect } from '../../components/RoomPickers';
 import type { InvoiceIssueProgress, InvoiceListRow } from '../../types';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
 import { formatPeriod, formatVND } from '../../utils/format';
@@ -36,8 +37,8 @@ function InvoiceSearch({ value, onSearch }: { value: string; onSearch: (query: s
     const timer = setTimeout(() => onSearch(input.trim()), 250);
     return () => clearTimeout(timer);
   }, [input, value, onSearch]);
-  return <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm mã phòng, khách thuê…"
-    aria-label="Tìm phòng hoặc khách thuê" maxLength={100} value={input}
+  return <Input allowClear prefix={<SearchOutlined />} placeholder="Tìm khách thuê…"
+    aria-label="Tìm khách thuê" maxLength={100} value={input}
     onChange={(event) => setInput(event.target.value)} className="invoice-search-input" />;
 }
 
@@ -69,11 +70,12 @@ export default function InvoicesPage() {
   const month = period ? dayjs(`${period}-01`) : null;
   const tab = tabs.find(({ key }) => key === search.get('status'))?.key ?? 'ACTIVE';
   const query = search.get('q')?.trim().slice(0, 100) ?? '';
-  const floorParam = search.get('floor');
-  const floor = floorParam === 'unset' ? floorParam : unsignedInt(floorParam);
+  const floor = buildingId === undefined ? undefined : parseFloor(search.get('floor'));
+  const roomId = buildingId === undefined ? undefined : unsignedInt(search.get('roomId')) || undefined;
   const page = unsignedInt(search.get('page')) || 1;
-  const pageSize = search.get('pageSize') === '50' ? 50 : 25;
-  const filters = ready ? { buildingId, period, status: tab, q: query || undefined, floor, page, pageSize } satisfies InvoiceFilters : undefined;
+  // URL cũ dùng 25/50 được đưa về mặc định 10.
+  const pageSize = search.get('pageSize') === '5' ? 5 : 10;
+  const filters = ready ? { buildingId, period, status: tab, q: query || undefined, floor, roomId, page, pageSize } satisfies InvoiceFilters : undefined;
   const [generating, setGenerating] = useState(false);
   const [detail, setDetail] = useState<{ id: number; open: boolean }>();
   const [run, setRun] = useState<IssueRun>();
@@ -103,7 +105,8 @@ export default function InvoicesPage() {
     placeholderData: (previous, previousQuery) => {
       const previousFilters = previousQuery?.queryKey[2] as InvoiceFilters | undefined;
       if (!previous || !filters || previousFilters?.buildingId !== filters.buildingId || previousFilters.period !== filters.period) return;
-      const sameFilter = previousFilters.status === filters.status && previousFilters.floor === filters.floor && previousFilters.q === filters.q;
+      const sameFilter = previousFilters.status === filters.status && previousFilters.floor === filters.floor
+        && previousFilters.roomId === filters.roomId && previousFilters.q === filters.q;
       return { ...previous, rows: [], total: sameFilter ? previous.total : 0 };
     },
   });
@@ -149,10 +152,10 @@ export default function InvoicesPage() {
     });
   }
 
+  // Bảng rộng (xl): đủ cột. Màn nhỏ: ô Phòng gồm tên + trạng thái, ô Tổng tiền gồm số tiền + hạn đóng.
   const columns: ColumnsType<InvoiceListRow> = [
     {
       title: 'Phòng',
-      width: screens.xl ? '8%' : undefined,
       render: (_, row) => (
         <div className="invoice-cell-identity">
           <Button type="link" size="small" className="invoice-room-trigger" aria-haspopup="dialog"
@@ -161,19 +164,21 @@ export default function InvoicesPage() {
               event.stopPropagation();
               event.currentTarget.focus({ preventScroll: true });
               setDetail({ id: row.id, open: true });
-            }}><strong>{row.roomName}</strong></Button>
-          {!screens.xl && <div className="invoice-cell-note">
-            {row.tenantName && <div>{row.tenantName}</div>}
-            <div>Mã {row.paymentCode}</div>
-            <div>Ngày tạo {formatInvoiceDate(row.createdAt)}</div>
-          </div>}
+            }}><span className="table-room-name">{row.roomName}</span></Button>
+          {!screens.xl && <>
+            <div><Status row={row} /></div>
+            <div className="invoice-cell-note">
+              {row.tenantName && <div>{row.tenantName}</div>}
+              <div>Mã {row.paymentCode} · Tạo {formatInvoiceDate(row.createdAt)}</div>
+            </div>
+          </>}
         </div>
       ),
     },
-    { title: 'Mã hóa đơn', responsive: ['xl'], width: '15%', dataIndex: 'paymentCode', className: 'invoice-cell-identity' },
-    { title: 'Khách thuê', responsive: ['xl'], width: '14%', className: 'invoice-cell-identity', render: (_, row) => row.tenantName ?? '—' },
+    { title: 'Mã hóa đơn', responsive: ['xl'], width: 150, dataIndex: 'paymentCode', className: 'invoice-cell-identity' },
+    { title: 'Khách thuê', responsive: ['xl'], className: 'invoice-cell-identity', render: (_, row) => row.tenantName ?? '—' },
     {
-      title: 'Tổng tiền', align: 'right', width: screens.xl ? '15%' : '53%', className: 'money-num',
+      title: 'Tổng tiền', align: 'right', width: screens.xl ? 150 : '48%', className: 'money-num',
       render: (_, row) => (
         <>
           <Typography.Text strong>{formatVND(row.totalAmount)}</Typography.Text>
@@ -181,15 +186,14 @@ export default function InvoicesPage() {
           {!screens.xl && <>
             <div className="invoice-cell-note">Hạn đóng {formatInvoiceDate(row.dueDate)}</div>
             {row.settledAt && <div className="invoice-cell-note">Thu đủ {formatInvoiceDate(row.settledAt)}</div>}
-            <Status row={row} />
           </>}
         </>
       ),
     },
-    { title: 'Ngày tạo', responsive: ['xl'], width: '12%', align: 'center', dataIndex: 'createdAt', render: formatInvoiceDate },
-    { title: 'Hạn đóng', responsive: ['xl'], width: '12%', align: 'center', dataIndex: 'dueDate', render: formatInvoiceDate },
-    { title: 'Ngày thu đủ', responsive: ['xl'], width: '12%', align: 'center', render: (_, row) => row.settledAt ? formatInvoiceDate(row.settledAt) : '—' },
-    { title: 'Trạng thái', responsive: ['xl'], width: '12%', align: 'center', render: (_, row) => <Status row={row} /> },
+    { title: 'Ngày tạo', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', dataIndex: 'createdAt', render: formatInvoiceDate },
+    { title: 'Hạn đóng', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', dataIndex: 'dueDate', render: formatInvoiceDate },
+    { title: 'Ngày thu đủ', responsive: ['xl'], width: 110, align: 'center', className: 'money-num', render: (_, row) => row.settledAt ? formatInvoiceDate(row.settledAt) : '—' },
+    { title: 'Trạng thái', responsive: ['xl'], width: 150, align: 'center', render: (_, row) => <Status row={row} /> },
   ];
 
   function countFor(key: InvoiceTab) {
@@ -214,7 +218,17 @@ export default function InvoicesPage() {
               <Select id="invoice-building" aria-label="Tòa nhà" placeholder="Chọn tòa nhà" allowClear
                 showSearch={{ optionFilterProp: 'label' }} value={buildingId} loading={buildings.isLoading}
                 options={buildings.data?.map(({ id, name }) => ({ value: id, label: name }))}
-                onChange={(value) => changeFilters({ buildingId: value === undefined ? undefined : String(value), floor: undefined })} />
+                onChange={(value) => changeFilters({ buildingId: value === undefined ? undefined : String(value), floor: undefined, roomId: undefined })} />
+            </div>
+            <div className="invoice-building-control invoice-floor-control">
+              <label htmlFor="invoice-floor">Tầng</label>
+              <FloorSelect id="invoice-floor" buildingId={buildingId} value={floor}
+                onChange={(next) => changeFilters({ floor: next === undefined ? undefined : String(next), roomId: undefined })} />
+            </div>
+            <div className="invoice-building-control">
+              <label htmlFor="invoice-room">Phòng</label>
+              <RoomSelect id="invoice-room" buildingId={buildingId} floor={floor} value={roomId} placeholder="Tất cả phòng"
+                onChange={(next) => changeFilters({ roomId: next === undefined ? undefined : String(next) })} />
             </div>
             <div className="invoice-period-control">
               <label htmlFor="invoice-period">Kỳ hóa đơn</label>
@@ -251,9 +265,9 @@ export default function InvoicesPage() {
           )}
           {stats && (
             <div className="invoice-summary">
-              <Statistic title="Tổng tiền đã phát hành" value={formatVND(stats.invoiced)} className="money-num" />
-              <Statistic title="Đã thu" value={formatVND(stats.collected)} className="money-num" />
-              <Statistic title="Còn phải thu" value={formatVND(stats.remaining)}
+              <Statistic title="Tổng số tiền phải thu" value={formatVND(stats.invoiced)} className="money-num" />
+              <Statistic title="Tổng số tiền đã thu" value={formatVND(stats.collected)} className="money-num" />
+              <Statistic title="Tổng số tiền còn phải thu" value={formatVND(stats.remaining)}
                 className={`money-num${stats.remaining > 0 ? ' invoice-summary-due' : ''}`} />
             </div>
           )}
@@ -277,9 +291,6 @@ export default function InvoicesPage() {
                 onChange={(status) => changeFilters({ status })}
                 options={tabs.map(({ key, label }) => ({ value: key, label: stats ? `${label} (${countFor(key)})` : label }))} />
             )}
-            {((stats?.floors.length ?? 0) > 1 || floor !== undefined) && <Select aria-label="Tầng" placeholder="Tất cả tầng"
-              allowClear value={floor} onChange={(value) => changeFilters({ floor: value === undefined ? undefined : String(value) })}
-              options={stats?.floors.map((value) => ({ value: value ?? 'unset', label: value === null ? 'Chưa gán tầng' : `Tầng ${value}` }))} />}
             <InvoiceSearch key={`${buildingId}:${period}`} value={query} onSearch={changeQuery} />
           </div>
 
@@ -287,7 +298,7 @@ export default function InvoicesPage() {
             <Alert type="error" title={getErrorMessage(invoices.error)} />
           ) : (
             <Table rowKey="id" size="small" tableLayout="fixed" columns={columns} dataSource={result?.rows ?? []}
-              rowClassName="invoice-list-row"
+              className="data-table" rowClassName="invoice-list-row"
               onRow={() => ({
                 onClick: (event: MouseEvent<HTMLTableRowElement>) => {
                   event.currentTarget.querySelector<HTMLButtonElement>('.invoice-room-trigger')?.click();
@@ -296,13 +307,13 @@ export default function InvoicesPage() {
               loading={invoices.isFetching && !result?.rows.length}
               pagination={{
                 current: page, pageSize, total: result?.total ?? 0,
-                pageSizeOptions: [25, 50], showSizeChanger: (result?.total ?? 0) > 25,
-                showQuickJumper: (result?.total ?? 0) > 100, hideOnSinglePage: true,
+                pageSizeOptions: [5, 10], showSizeChanger: true,
+                showQuickJumper: (result?.total ?? 0) > 100, hideOnSinglePage: (result?.total ?? 0) <= 5,
                 showTotal: (total, [start, end]) => `Hiển thị ${start}–${end} / ${total} hóa đơn`,
                 onChange: (next, size) => changeFilters({ page: size === pageSize ? String(next) : undefined, pageSize: String(size) }),
               }}
               locale={{
-                emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query || floor !== undefined || tab !== 'ACTIVE'
+                emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query || floor !== undefined || roomId !== undefined || tab !== 'ACTIVE'
                   ? 'Không có hóa đơn phù hợp.' : 'Chưa có hóa đơn cho tòa nhà và kỳ đã chọn.'} />,
               }} />
           )}
