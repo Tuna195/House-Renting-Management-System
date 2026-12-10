@@ -92,25 +92,31 @@ export function InvoiceDraftModal({ open, invoice, submitting, onCancel, onSubmi
                     </Flex>
                   );
                 }
+                // Khoản mới: nhóm có tiêu đề + nhãn từng ô để vẫn rõ nghĩa khi xuống dòng trên mobile.
                 return (
-                  <Flex key={key} gap={8} wrap align="start">
-                    <Form.Item name={[name, 'type']} style={{ marginBottom: 0, width: 130 }}>
-                      <Select aria-label="Loại khoản" options={[
-                        { value: 'OTHER', label: ITEM_LABELS.OTHER },
-                        { value: 'DISCOUNT', label: ITEM_LABELS.DISCOUNT },
-                      ]} />
-                    </Form.Item>
-                    <Form.Item name={[name, 'description']} style={{ marginBottom: 0, flex: 1, minWidth: 160 }}
-                      rules={[{ required: true, whitespace: true, message: 'Nhập mô tả' }]}>
-                      <Input aria-label="Mô tả khoản" maxLength={255} placeholder="VD: Sửa vòi nước" />
-                    </Form.Item>
-                    <Form.Item name={[name, 'money']} style={{ marginBottom: 0, width: 150 }}
-                      rules={[{ required: true, message: 'Nhập số tiền' }]}>
-                      <InputNumber aria-label="Số tiền khoản" min={1} precision={0} style={{ width: '100%' }}
-                        formatter={moneyFormatter} parser={moneyParser} />
-                    </Form.Item>
-                    {removeButton}
-                  </Flex>
+                  <div key={key} role="group" aria-label="Khoản mới" className="draft-item-new">
+                    <Flex justify="space-between" align="center">
+                      <Typography.Text strong>Khoản mới</Typography.Text>
+                      {removeButton}
+                    </Flex>
+                    <Flex gap={8} wrap align="start">
+                      <Form.Item name={[name, 'type']} label="Loại khoản" required style={{ marginBottom: 0, width: 130 }}>
+                        <Select aria-label="Loại khoản" options={[
+                          { value: 'OTHER', label: ITEM_LABELS.OTHER },
+                          { value: 'DISCOUNT', label: ITEM_LABELS.DISCOUNT },
+                        ]} />
+                      </Form.Item>
+                      <Form.Item name={[name, 'description']} label="Mô tả" style={{ marginBottom: 0, flex: 1, minWidth: 160 }}
+                        rules={[{ required: true, whitespace: true, message: 'Nhập mô tả' }]}>
+                        <Input aria-label="Mô tả khoản" maxLength={255} placeholder="VD: Sửa vòi nước" />
+                      </Form.Item>
+                      <Form.Item name={[name, 'money']} label="Số tiền" style={{ marginBottom: 0, width: 150 }}
+                        rules={[{ required: true, message: 'Nhập số tiền' }]}>
+                        <InputNumber aria-label="Số tiền khoản" placeholder="Số tiền (đ)" min={1} precision={0} style={{ width: '100%' }}
+                          formatter={moneyFormatter} parser={moneyParser} />
+                      </Form.Item>
+                    </Flex>
+                  </div>
                 );
               })}
               <Flex gap={8} wrap>

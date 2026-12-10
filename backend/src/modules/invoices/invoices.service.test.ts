@@ -2,13 +2,11 @@ import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notify } from '../notifications/notifications.service';
 import {
-  applyPayment, cancelInvoice, generateInvoices, issueBulkInvoices, issueInvoice, updateDraftInvoice,
+  applyPayment, cancelInvoice, generateInvoices, issueBulkInvoices, issueInvoice, preflightInvoices, updateDraftInvoice,
 } from './invoices.service';
 
 const db = vi.hoisted(() => ({
-  building: { findFirst: vi.fn() },
-  contract: { findMany: vi.fn() },
-  meterReading: { findMany: vi.fn() },
+  building: { findFirst: vi.fn(), findMany: vi.fn() },
   invoice: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
   invoiceItem: { deleteMany: vi.fn(), createMany: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
@@ -19,60 +17,94 @@ vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
 
 const building = {
-  name: 'Nhà A', invoiceDueDay: 5, waterPrice: 25000, waterBillingType: 'PER_M3',
+  id: 10, name: 'Nhà A', invoiceDueDay: 5, waterPrice: 25000, waterBillingType: 'PER_M3',
   electricityTiers: [{ upTo: 50, price: 2000 }, { upTo: 100, price: 2500 }, { upTo: null, price: 3000 }],
 };
 const contract = {
-  id: 1, roomId: 101, room: { name: 'P101' }, rentPrice: 3350000,
+  id: 1, rentPrice: 3350000,
   startDate: new Date('2026-10-01T00:00:00+07:00'), endDate: new Date('2026-10-31T00:00:00+07:00'),
-  services: [{ service: { name: 'Internet', price: 150000, buildingId: 10 } }], invoices: [],
+  services: [{ service: { name: 'Internet', price: 150000, buildingId: 10 } }], invoices: [] as { id: number }[],
 };
-const reading = { roomId: 101, period: '2026-10', electricStart: 100, electricEnd: 230, waterStart: 1, waterEnd: 6 };
-const request = { buildingId: 10, period: '2026-10' };
+const reading = { period: '2026-10', electricStart: 100, electricEnd: 230, waterStart: 1, waterEnd: 6 };
+const room = (id: number, overrides: object = {}) => ({ id, name: `P${id}`, contracts: [{ ...contract, id: id - 100 }], meterReadings: [reading], ...overrides });
+const withRooms = (...rooms: object[]) => [{ ...building, rooms }];
+const request = { scope: 'BUILDING' as const, buildingId: 10, period: '2026-10' };
+const ownerScope = { room: { buildingId: undefined, building: { ownerId: 1 } } };
+const codes = (result: { skipped: { code: string }[] }) => result.skipped.map(({ code }) => code);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  db.building.findFirst.mockResolvedValue(building);
-  db.contract.findMany.mockResolvedValue([contract]);
-  db.meterReading.findMany.mockResolvedValue([reading]);
+  db.building.findMany.mockResolvedValue(withRooms(room(101)));
   db.$transaction.mockImplementation((execute) => execute(db));
   db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
 });
 
-it('lưu hóa đơn và bốn khoản, giữ nguyên phòng có hóa đơn và báo phòng thiếu chỉ số', async () => {
-  db.contract.findMany.mockResolvedValue([
-    contract,
-    { ...contract, id: 2, roomId: 102, room: { name: 'P102' }, invoices: [{ id: 20 }] },
-    { ...contract, id: 3, roomId: 103, room: { name: 'P103' } },
+it('tạo nháp cho phòng đủ điều kiện và trả lý do từng phòng bị bỏ qua', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(
+    room(101),
+    room(102, { contracts: [{ ...contract, id: 2, invoices: [{ id: 20 }] }] }),
+    room(103, { meterReadings: [] }),
+    room(104, { contracts: [] }),
+  ));
+  const result = await generateInvoices(1, request);
+  expect(result.created).toBe(1);
+  expect(result.skipped).toEqual([
+    { code: 'ALREADY_EXISTS', message: 'Phòng “P102” đã có hóa đơn kỳ 10/2026', building: { id: 10, name: 'Nhà A' }, room: { id: 102, name: 'P102' }, contractId: 2 },
+    expect.objectContaining({ code: 'MISSING_READING', room: { id: 103, name: 'P103' }, contractId: 3 }),
+    expect.objectContaining({ code: 'NO_CONTRACT', room: { id: 104, name: 'P104' }, contractId: null }),
   ]);
-  expect(await generateInvoices(1, request)).toEqual({
-    created: 1,
-    skipped: [{ roomId: 102, roomName: 'P102', contractId: 2, reason: 'ALREADY_EXISTS' }],
-    missingReadings: [{ roomId: 103, roomName: 'P103', contractId: 3 }],
-  });
   expect(db.$transaction).toHaveBeenCalledTimes(1);
   expect(db.$executeRaw).toHaveBeenCalledTimes(1);
   expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
     totalAmount: 3940000, status: 'DRAFT', revision: 1, paymentCode: 'HD1-202610-1',
-    contract: { connect: { id: 1, room: { buildingId: 10, building: { ownerId: 1 } } } },
+    contract: { connect: { id: 1, ...ownerScope } },
     items: { create: [3350000, 315000, 125000, 150000].map((amount) => expect.objectContaining({ amount })) },
   }) }));
-  expect(db.contract.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
-    room: { buildingId: 10, building: { ownerId: 1 } },
+  const query = db.building.findMany.mock.calls[0][0];
+  expect(query.where).toEqual({ ownerId: 1, id: 10 });
+  expect(query.select.rooms.select.contracts.where).toEqual({
     status: { in: ['ACTIVE', 'ENDED'] },
     startDate: { lt: new Date('2026-11-01T00:00:00+07:00') },
     OR: [{ endDate: null }, { endDate: { gte: new Date('2026-10-01T00:00:00+07:00') } }],
-  } }));
-  expect(db.contract.findMany.mock.calls[0][0].select.invoices).toEqual({
+  });
+  expect(query.select.rooms.select.contracts.select.invoices).toEqual({
     where: { period: '2026-10', status: { not: 'CANCELLED' } }, select: { id: true },
   });
 });
 
+it.each([
+  [{ buildingId: 10, period: '2026-10', scope: 'BUILDING' as const }, { ownerId: 1, id: 10 }, undefined],
+  [{ scope: 'ALL_BUILDINGS' as const, period: '2026-10' }, { ownerId: 1 }, undefined],
+  [{ scope: 'ROOM' as const, roomId: 101, period: '2026-10' }, { ownerId: 1, rooms: { some: { id: { in: [101] } } } }, { id: { in: [101] } }],
+  [{ scope: 'ROOMS' as const, roomIds: [101, 101], period: '2026-10' }, { ownerId: 1, rooms: { some: { id: { in: [101] } } } }, { id: { in: [101] } }],
+])('lọc đúng phạm vi và chủ trọ cho %j', async (input, where, roomWhere) => {
+  expect(await generateInvoices(1, input)).toMatchObject({ created: 1, skipped: [] });
+  expect(db.building.findMany.mock.calls[0][0].where).toEqual(where);
+  expect(db.building.findMany.mock.calls[0][0].select.rooms.where).toEqual(roomWhere);
+});
+
+it.each([
+  [request, 'Không tìm thấy tòa nhà'],
+  [{ scope: 'ROOMS' as const, roomIds: [101, 999], period: '2026-10' }, 'Không tìm thấy phòng'],
+  [{ scope: 'ROOM' as const, roomId: 999, period: '2026-10' }, 'Không tìm thấy phòng'],
+])('trả 404 khi phạm vi %j không thuộc chủ trọ', async (input, message) => {
+  db.building.findMany.mockResolvedValue(input.scope === 'ROOMS' ? withRooms(room(101)) : []);
+  await expect(generateInvoices(1, input)).rejects.toMatchObject({ status: 404, message });
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+it('preflight trả phòng đủ điều kiện kèm tổng tiền dự kiến mà không ghi gì', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(room(101), room(103, { meterReadings: [] })));
+  expect(await preflightInvoices(1, request)).toEqual({
+    period: '2026-10',
+    eligible: [{ building: { id: 10, name: 'Nhà A' }, room: { id: 101, name: 'P101' }, contractId: 1, totalAmount: 3940000 }],
+    issues: [expect.objectContaining({ code: 'MISSING_READING', message: 'Phòng “P103” chưa nhập chỉ số điện, nước kỳ 10/2026' })],
+  });
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
 const activeInvoice = {
-  where: {
-    contractId: 1, period: '2026-10', status: { not: 'CANCELLED' },
-    contract: { room: { buildingId: 10, building: { ownerId: 1 } } },
-  },
+  where: { contractId: 1, period: '2026-10', status: { not: 'CANCELLED' }, contract: ownerScope },
   select: { id: true },
 };
 
@@ -90,7 +122,7 @@ it('tạo phiên bản kế tiếp khi các bản trước của kỳ đã hủy
 it('bỏ qua ALREADY_EXISTS nếu trong transaction thấy đã có hóa đơn chưa hủy', async () => {
   db.invoice.findFirst.mockResolvedValueOnce({ id: 11 });
   expect(await generateInvoices(1, request)).toMatchObject({
-    created: 0, skipped: [{ contractId: 1, reason: 'ALREADY_EXISTS' }],
+    created: 0, skipped: [{ contractId: 1, code: 'ALREADY_EXISTS' }],
   });
   expect(db.invoice.create).not.toHaveBeenCalled();
 });
@@ -100,7 +132,7 @@ it('xử lý P2002 nếu xác nhận có hóa đơn chưa hủy trong đúng ph�
   db.invoice.create.mockRejectedValueOnce(conflict);
   db.invoice.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 11 });
   expect(await generateInvoices(1, request)).toMatchObject({
-    created: 0, skipped: [{ roomId: 101, roomName: 'P101', contractId: 1, reason: 'ALREADY_EXISTS' }],
+    created: 0, skipped: [{ room: { id: 101, name: 'P101' }, contractId: 1, code: 'ALREADY_EXISTS' }],
   });
   expect(db.invoice.findFirst).toHaveBeenLastCalledWith(activeInvoice);
   db.invoice.create.mockRejectedValueOnce(conflict);
@@ -108,42 +140,48 @@ it('xử lý P2002 nếu xác nhận có hóa đơn chưa hủy trong đúng ph�
   await expect(generateInvoices(1, request)).rejects.toBe(conflict);
 });
 
-it('bỏ qua chỉ số chung cho hai hợp đồng và ca tháng lẻ', async () => {
-  db.contract.findMany.mockResolvedValue([
-    contract, { ...contract, id: 2 },
-    { ...contract, id: 3, roomId: 103, startDate: new Date('2026-10-02T00:00:00+07:00') },
+it('bỏ qua phòng có hai hợp đồng trong kỳ và hợp đồng không phủ đủ kỳ', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(
+    room(101, { contracts: [contract, { ...contract, id: 2 }] }),
+    room(103, { contracts: [{ ...contract, id: 3, startDate: new Date('2026-10-02T00:00:00+07:00') }] }),
+  ));
+  expect(codes(await generateInvoices(1, request))).toEqual(['MULTIPLE_CONTRACTS', 'PARTIAL_PERIOD']);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ electricityTiers: [] }, 'INVALID_ELECTRICITY_TIERS'],
+  [{ waterBillingType: 'PER_PERSON' }, 'WATER_NOT_PER_M3'],
+  [{ invoiceDueDay: 31 }, 'INVALID_DUE_DAY'],
+])('cấu hình tòa nhà sai %j: báo một lần theo tòa nhà, vẫn báo lỗi riêng của phòng', async (override, code) => {
+  db.building.findMany.mockResolvedValue([
+    { ...building, ...override, rooms: [room(101), room(103, { meterReadings: [] })] },
+    { ...building, id: 11, name: 'Nhà B', rooms: [room(201, { contracts: [{ ...contract, id: 5, services: [] }] })] },
   ]);
-  db.meterReading.findMany.mockResolvedValue([reading, { ...reading, roomId: 103 }]);
-  expect((await generateInvoices(1, request)).skipped.map(({ reason }) => reason))
-    .toEqual(['MULTIPLE_CONTRACTS', 'MULTIPLE_CONTRACTS', 'PARTIAL_PERIOD']);
-  expect(db.$transaction).not.toHaveBeenCalled();
+  const result = await generateInvoices(1, { scope: 'ALL_BUILDINGS', period: '2026-10' });
+  expect(result.created).toBe(1);
+  expect(result.skipped).toEqual([
+    expect.objectContaining({ code, building: { id: 10, name: 'Nhà A' }, room: null, message: expect.stringContaining('Nhà A') }),
+    expect.objectContaining({ code: 'MISSING_READING', room: { id: 103, name: 'P103' } }),
+  ]);
+  expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ paymentCode: 'HD5-202610-1' }) }));
 });
 
-it.each([{ electricityTiers: [] }, { waterBillingType: 'PER_PERSON' }])(
-  'trả 400 có tên tòa nhà khi cấu hình sai %j', async (override) => {
-    db.building.findFirst.mockResolvedValue({ ...building, ...override });
-    await expect(generateInvoices(1, request)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Nhà A') });
-    expect(db.$transaction).not.toHaveBeenCalled();
-  },
-);
-
-it('trả 404 trước khi đọc hợp đồng nếu không sở hữu tòa nhà', async () => {
-  db.building.findFirst.mockResolvedValue(null);
-  await expect(generateInvoices(1, request)).rejects.toMatchObject({ status: 404 });
-  expect(db.contract.findMany).not.toHaveBeenCalled();
-});
-
-it('trả 400 kèm phòng, kỳ và nguyên nhân tính tiền', async () => {
-  db.meterReading.findMany.mockResolvedValue([{ ...reading, electricEnd: 99 }]);
-  await expect(generateInvoices(1, request)).rejects.toMatchObject({
-    status: 400,
-    message: 'Không tính được hóa đơn phòng “P101” kỳ 2026-10: Chỉ số mới nhỏ hơn chỉ số cũ',
-  });
-  expect(db.$transaction).not.toHaveBeenCalled();
+it('lỗi tính tiền và dịch vụ sai tòa nhà chỉ bỏ qua phòng đó', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(
+    room(101, { meterReadings: [{ ...reading, electricEnd: 99 }] }),
+    room(102, { contracts: [{ ...contract, id: 2, services: [{ service: { name: 'Gửi xe', price: 1, buildingId: 99 } }] }] }),
+    room(103),
+  ));
+  const result = await generateInvoices(1, request);
+  expect(result.created).toBe(1);
+  expect(result.skipped).toEqual([
+    expect.objectContaining({ code: 'CALCULATION_ERROR', message: 'Không tính được hóa đơn phòng “P101” kỳ 10/2026: Chỉ số mới nhỏ hơn chỉ số cũ' }),
+    expect.objectContaining({ code: 'INVALID_SERVICE', room: { id: 102, name: 'P102' } }),
+  ]);
 });
 
 describe('T06 · phát hành và thu tiền', () => {
-  const ownerScope = { room: { buildingId: undefined, building: { ownerId: 1 } } };
   const tenants = { tenants: [{ tenant: { userId: 7 } }, { tenant: { userId: 8 } }] };
   const draft = {
     id: 11, status: 'DRAFT', period: '2026-10', totalAmount: 3940000, paidAmount: 0,
@@ -207,7 +245,7 @@ describe('T06 · phát hành và thu tiền', () => {
   it('phát hành lô theo tòa nhà và kỳ, trả số lượng và id, báo cho từng hóa đơn', async () => {
     db.building.findFirst.mockResolvedValue({ id: 10 });
     db.invoice.findMany.mockResolvedValue([draft, { ...draft, id: 12, totalAmount: 0, contract: { tenants: [] } }]);
-    expect(await issueBulkInvoices(1, request)).toEqual({ issued: 2, invoiceIds: [11, 12] });
+    expect(await issueBulkInvoices(1, { buildingId: 10, period: '2026-10' })).toEqual({ issued: 2, invoiceIds: [11, 12] });
     expect(db.invoice.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { period: '2026-10', status: 'DRAFT', contract: { room: { buildingId: 10, building: { ownerId: 1 } } } },
     }));
@@ -217,7 +255,7 @@ describe('T06 · phát hành và thu tiền', () => {
 
   it('phát hành lô trả 404 khi tòa nhà không thuộc chủ nhà', async () => {
     db.building.findFirst.mockResolvedValue(null);
-    await expect(issueBulkInvoices(1, request)).rejects.toMatchObject({ status: 404 });
+    await expect(issueBulkInvoices(1, { buildingId: 10, period: '2026-10' })).rejects.toMatchObject({ status: 404 });
     expect(db.invoice.findMany).not.toHaveBeenCalled();
   });
 

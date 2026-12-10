@@ -1,18 +1,20 @@
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Flex, Skeleton, Statistic, Table, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Flex, Modal, Skeleton, Statistic, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useState, type KeyboardEvent } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { invoicesApi } from '../../api/invoices';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
+import { PageHeading } from '../../components/PageHeading';
 import type { InvoiceDetail } from '../../types';
+import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
 import { formatPeriod, formatVND } from '../../utils/format';
 import { InvoiceDraftModal } from './InvoiceDraftModal';
 import { InvoicePaymentModal } from './InvoicePaymentModal';
-import { formatInvoiceDueDate, isInvoiceOverdue } from './invoiceDates';
+import { formatInvoiceDate, isInvoiceOverdue } from './invoiceDates';
 
 type Payment = InvoiceDetail['payments'][number];
 
@@ -37,13 +39,35 @@ const paymentColumns: ColumnsType<Payment> = [
       </div>
     ),
   },
-  { title: 'Số tiền', dataIndex: 'amount', align: 'right', width: 140, render: formatVND },
+  { title: 'Số tiền', dataIndex: 'amount', align: 'right', width: 140, className: 'money-num', render: formatVND },
 ];
 
+function keepDetailFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== 'Tab') return;
+  const panel = event.currentTarget.querySelector('[role="dialog"]');
+  const buttons = panel?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+  if (!buttons?.length) return;
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  // Giữ focus trong hộp thoại khi trình duyệt chuyển Tab từ nút cuối ra thanh địa chỉ.
+  if (event.shiftKey ? event.target === first || event.target === panel : event.target === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 export default function InvoiceDetailPage() {
+  const { id = '' } = useParams();
+  return <InvoiceDetail key={id} id={id} />;
+}
+
+export function InvoiceDetail({ id, overlay }: {
+  id: string;
+  overlay?: { open: boolean; onClose: () => void; afterClose: () => void };
+}) {
   const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
-  const { id = '' } = useParams();
+  const { search } = useLocation();
   const invoiceId = Number(id);
   const validId = /^[1-9]\d{0,9}$/.test(id) && invoiceId <= 2_147_483_647;
   const [dialog, setDialog] = useState<'draft' | 'payment' | null>(null);
@@ -73,6 +97,9 @@ export default function InvoiceDetailPage() {
   });
 
   const remaining = data ? Math.max(0, data.totalAmount - data.paidAmount) : 0;
+  const listScope = readBillingSearch(new URLSearchParams(search));
+  const returnSearch = listScope.buildingId !== undefined && listScope.period ? search
+    : data ? billingSearch({ buildingId: data.building.id, period: data.period }).toString() : '';
   const canCancel = data?.status === 'DRAFT' || (data?.status === 'UNPAID' && data.paidAmount === 0);
 
   function confirmIssue() {
@@ -97,61 +124,83 @@ export default function InvoiceDetailPage() {
     });
   }
 
+  const title = data ? `Hóa đơn phòng ${data.room.name}` : 'Chi tiết hóa đơn';
+  const actions = (canCancel || data?.status === 'PARTIAL') && (
+    <Flex gap={8} wrap role="toolbar" aria-label="Thao tác hóa đơn">
+      {data?.status === 'DRAFT' && (
+        <>
+          <Button type="primary" loading={issue.isPending} onClick={confirmIssue}>Phát hành hóa đơn</Button>
+          <Button onClick={() => setDialog('draft')}>Chỉnh sửa nháp</Button>
+        </>
+      )}
+      {(data?.status === 'UNPAID' || data?.status === 'PARTIAL') && (
+        <Button type="primary" onClick={() => setDialog('payment')}>Ghi nhận thanh toán</Button>
+      )}
+      {canCancel && <Button danger loading={cancel.isPending} onClick={confirmCancel}>Hủy hóa đơn</Button>}
+    </Flex>
+  );
+  const details = (
+    <>
+      {!validId && <Alert type="error" title="Mã hóa đơn không hợp lệ" />}
+      {validId && isPending && <Skeleton active />}
+      {isError && <Alert type="error" title={getErrorMessage(error)} />}
+      {data && (
+        <>
+          <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }}>
+            <Descriptions.Item label="Tòa nhà">{data.building.name}</Descriptions.Item>
+            <Descriptions.Item label="Phòng">{data.room.name}</Descriptions.Item>
+            <Descriptions.Item label="Người đại diện">{data.primaryTenant?.fullName ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Kỳ">{formatPeriod(data.period)}</Descriptions.Item>
+            <Descriptions.Item label="Phiên bản">Lần {data.revision}</Descriptions.Item>
+            <Descriptions.Item label="Hạn đóng">{formatInvoiceDate(data.dueDate)}</Descriptions.Item>
+            <Descriptions.Item label="Mã thanh toán"><Typography.Text code copyable>{data.paymentCode}</Typography.Text></Descriptions.Item>
+            <Descriptions.Item label="Trạng thái">
+              <InvoiceStatusTag status={data.status} overdue={isInvoiceOverdue(data.dueDate)} />
+            </Descriptions.Item>
+            {data.note && <Descriptions.Item label="Ghi chú">{data.note}</Descriptions.Item>}
+          </Descriptions>
+          <div className="invoice-summary money-num">
+            <Statistic title="Tổng tiền" value={formatVND(data.totalAmount)} />
+            <Statistic title="Đã thanh toán" value={formatVND(data.paidAmount)} />
+            <Statistic title="Còn lại" value={formatVND(remaining)}
+              className={remaining > 0 ? 'invoice-summary-due' : 'invoice-summary-settled'} />
+          </div>
+          <Typography.Title level={3} className="form-section-title">Các khoản tính tiền</Typography.Title>
+          <InvoiceItemsTable items={data.items} totalAmount={data.totalAmount} />
+          {data.status !== 'DRAFT' && (
+            <>
+              <Typography.Title level={3} className="form-section-title" style={{ marginTop: 24 }}>Lịch sử thanh toán</Typography.Title>
+              <Table rowKey="id" size="small" tableLayout="fixed" pagination={false} columns={paymentColumns}
+                dataSource={data.payments} locale={{ emptyText: 'Chưa có thanh toán nào' }} />
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+
   return (
-    <Flex vertical gap="middle" style={{ minWidth: 0 }}>
-      <Flex justify="space-between" align="center" gap={8} wrap>
-        <Link className="page-action-link" to="/invoices"><ArrowLeftOutlined /> Danh sách hóa đơn</Link>
-        {(canCancel || data?.status === 'PARTIAL') && (
-          <Flex gap={8} wrap role="toolbar" aria-label="Thao tác hóa đơn">
-            {data?.status === 'DRAFT' && (
-              <>
-                <Button type="primary" loading={issue.isPending} onClick={confirmIssue}>Phát hành hóa đơn</Button>
-                <Button onClick={() => setDialog('draft')}>Chỉnh sửa nháp</Button>
-              </>
-            )}
-            {(data?.status === 'UNPAID' || data?.status === 'PARTIAL') && (
-              <Button type="primary" onClick={() => setDialog('payment')}>Ghi nhận thanh toán</Button>
-            )}
-            {canCancel && <Button danger loading={cancel.isPending} onClick={confirmCancel}>Hủy hóa đơn</Button>}
-          </Flex>
-        )}
-      </Flex>
-      <Card title={data ? `Hóa đơn phòng ${data.room.name}` : 'Chi tiết hóa đơn'}>
-        {!validId && <Alert type="error" message="Mã hóa đơn không hợp lệ" />}
-        {validId && isPending && <Skeleton active />}
-        {isError && <Alert type="error" message={getErrorMessage(error)} />}
-        {data && (
-          <>
-            <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }}>
-              <Descriptions.Item label="Tòa nhà">{data.building.name}</Descriptions.Item>
-              <Descriptions.Item label="Phòng">{data.room.name}</Descriptions.Item>
-              <Descriptions.Item label="Người đại diện">{data.primaryTenant?.fullName ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="Kỳ">{formatPeriod(data.period)}</Descriptions.Item>
-              <Descriptions.Item label="Phiên bản">Lần {data.revision}</Descriptions.Item>
-              <Descriptions.Item label="Hạn đóng">{formatInvoiceDueDate(data.dueDate)}</Descriptions.Item>
-              <Descriptions.Item label="Mã thanh toán">{data.paymentCode}</Descriptions.Item>
-              <Descriptions.Item label="Trạng thái">
-                <InvoiceStatusTag status={data.status} overdue={isInvoiceOverdue(data.dueDate)} />
-              </Descriptions.Item>
-              {data.note && <Descriptions.Item label="Ghi chú">{data.note}</Descriptions.Item>}
-            </Descriptions>
-            <Flex gap="middle" wrap style={{ marginBottom: 16 }}>
-              <Statistic title="Tổng tiền" value={formatVND(data.totalAmount)} />
-              <Statistic title="Đã thanh toán" value={formatVND(data.paidAmount)} />
-              <Statistic title="Còn lại" value={formatVND(remaining)} />
-            </Flex>
-            <Typography.Title level={5}>Các khoản tính tiền</Typography.Title>
-            <InvoiceItemsTable items={data.items} totalAmount={data.totalAmount} />
-            {data.status !== 'DRAFT' && (
-              <>
-                <Typography.Title level={5} style={{ marginTop: 24 }}>Lịch sử thanh toán</Typography.Title>
-                <Table rowKey="id" size="small" tableLayout="fixed" pagination={false} columns={paymentColumns}
-                  dataSource={data.payments} locale={{ emptyText: 'Chưa có thanh toán nào' }} />
-              </>
-            )}
-          </>
-        )}
-      </Card>
+    <>
+      {overlay ? (
+        <Modal open={overlay.open} onCancel={overlay.onClose} afterClose={overlay.afterClose}
+          title={title} width={840} centered footer={null} mask={{ closable: false }}
+          closable={{ 'aria-label': 'Đóng chi tiết hóa đơn' }}
+          wrapProps={{ onKeyDown: keepDetailFocus }}
+          styles={{ body: { maxHeight: 'min(72dvh, 740px)', overflowY: 'auto' } }}>
+          <Flex vertical gap="middle">{actions}<div>{details}</div></Flex>
+        </Modal>
+      ) : (
+        <Flex vertical gap="middle" style={{ minWidth: 0 }}>
+          <div>
+            <Link className="page-action-link" to={{ pathname: '/invoices', search: returnSearch }}><ArrowLeftOutlined /> Danh sách hóa đơn</Link>
+          </div>
+          <PageHeading title={title}
+            description={data ? `${data.building.name} · ${formatPeriod(data.period)}` : 'Xem các khoản, thanh toán và thao tác với hóa đơn.'}>
+            {actions}
+          </PageHeading>
+          <Card title={<h2>Thông tin hóa đơn</h2>}>{details}</Card>
+        </Flex>
+      )}
       {data?.status === 'DRAFT' && (
         <InvoiceDraftModal open={dialog === 'draft'} invoice={data} submitting={updateDraft.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => updateDraft.mutate(input)} />
@@ -160,6 +209,6 @@ export default function InvoiceDetailPage() {
         <InvoicePaymentModal open={dialog === 'payment'} remaining={remaining} submitting={recordPayment.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => recordPayment.mutate(input)} />
       )}
-    </Flex>
+    </>
   );
 }

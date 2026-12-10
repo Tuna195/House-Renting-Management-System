@@ -48,6 +48,7 @@ export function InvoiceItemsTable({ items, totalAmount, compact = false }: Invoi
 
   return (
     <Table
+      className="money-num"
       rowKey="id"
       dataSource={items}
       columns={columns}

@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvoiceDemo, deleteInvoiceDemo, DEMO_PERIOD, DEMO_TOTAL, type InvoiceDemo } from '../../../prisma/invoice-demo-fixture';
@@ -59,6 +60,51 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     });
   }
 
+  it('lọc theo tòa, kỳ, tầng và tên khách không dấu, trả ngày thu đủ sau nhiều lần thanh toán', async () => {
+    const { building, p101, tenant } = demo!;
+    await db.room.update({ where: { id: p101.roomId }, data: { floor: 0 } });
+    await db.tenant.update({ where: { id: tenant.id }, data: { fullName: 'Đặng Thị Như' } });
+    const paid = await db.invoice.create({ data: {
+      contractId: p101.id, period: DEMO_PERIOD, totalAmount: 3000, paidAmount: 3000, status: 'PAID',
+      dueDate: new Date('2026-11-04T17:00:00Z'), paymentCode: `TEST-PAID-${p101.id}`,
+      payments: { create: [
+        { amount: 1000, method: 'CASH', paidAt: new Date('2026-11-02T10:00:00Z') },
+        { amount: 2000, method: 'CASH', paidAt: new Date('2026-11-03T18:00:00Z') },
+      ] },
+    } });
+    const scope = `?buildingId=${building.id}&period=${DEMO_PERIOD}&floor=0&status=PAID`;
+    for (const query of ['dang thi nhu', 'Đặng Thị Như'.normalize('NFD'), 'p101']) {
+      const response = await get(`${scope}&q=${encodeURIComponent(query)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        rows: [{
+          id: paid.id, paymentCode: paid.paymentCode, createdAt: paid.createdAt.toISOString(),
+          tenantName: 'Đặng Thị Như', settledAt: '2026-11-03T18:00:00.000Z',
+        }],
+        total: 1, summary: { draft: 1, collected: 3000, invoiced: 3000, remaining: 0 },
+      });
+    }
+    expect(await (await get(`${scope}&page=2`)).json()).toMatchObject({ rows: [], total: 1 });
+  });
+
+  it('phát hành lặp lại cùng mã đợt chỉ gửi một thông báo và xử lý hóa đơn 0 đồng', async () => {
+    const { building, p101, tenantUser } = demo!;
+    const free = await db.invoice.create({ data: {
+      contractId: p101.id, period: DEMO_PERIOD, totalAmount: 0,
+      dueDate: new Date('2026-11-04T17:00:00Z'), paymentCode: `TEST-FREE-${p101.id}`,
+    } });
+    const input = { buildingId: building.id, period: DEMO_PERIOD, runId: randomUUID() };
+    const runs = await Promise.all([send('/issue-bulk/progress', input), send('/issue-bulk/progress', input)]);
+    for (const response of runs) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ issued: 2, total: 2, done: true });
+    }
+    expect(await db.invoice.findUnique({ where: { id: free.id } })).toMatchObject({ status: 'PAID', paidAmount: 0 });
+    expect(await db.notification.count({ where: { userId: tenantUser.id, link: `/portal/invoices/${free.id}` } })).toBe(1);
+    const list = await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&status=PAID`);
+    expect(await list.json()).toMatchObject({ rows: [{ id: free.id, settledAt: null }] });
+  });
+
   it('tạo đúng 3.940.000 đ từ ENDED đủ tháng, loại CANCELLED và giữ nguyên hóa đơn cũ', async () => {
     const { building, p101, p102, p103, existing, tenant } = demo!;
     const cancelledRoom = await db.room.create({ data: { buildingId: building.id, name: 'P104', baseRent: 3350000 } });
@@ -75,8 +121,11 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({
       created: 1,
-      skipped: [{ contractId: p102.id, roomId: p102.roomId, roomName: 'P102', reason: 'ALREADY_EXISTS' }],
-      missingReadings: [{ contractId: p103.id, roomId: p103.roomId, roomName: 'P103' }],
+      skipped: [
+        expect.objectContaining({ code: 'ALREADY_EXISTS', contractId: p102.id, room: { id: p102.roomId, name: 'P102' } }),
+        expect.objectContaining({ code: 'MISSING_READING', contractId: p103.id, room: { id: p103.roomId, name: 'P103' } }),
+        expect.objectContaining({ code: 'NO_CONTRACT', contractId: null, room: { id: cancelledRoom.id, name: 'P104' } }),
+      ],
     });
     const draft = await db.invoice.findFirstOrThrow({
       where: { contractId: p101.id, period: DEMO_PERIOD, status: { not: 'CANCELLED' } },
@@ -90,11 +139,13 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
 
     const list = await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&status=DRAFT`);
     expect(list.status).toBe(200);
-    expect(await list.json()).toEqual(expect.arrayContaining([expect.objectContaining({
-      id: draft.id, totalAmount: DEMO_TOTAL, room: { id: p101.roomId, name: 'P101' },
-      building: { id: building.id, name: building.name }, primaryTenant: { id: tenant.id, fullName: tenant.fullName },
-      dueDate: '2026-11-04T17:00:00.000Z',
-    })]));
+    expect(await list.json()).toMatchObject({
+      total: 2, page: 1, pageSize: 25,
+      rows: expect.arrayContaining([expect.objectContaining({
+        id: draft.id, totalAmount: DEMO_TOTAL, roomName: 'P101', tenantName: tenant.fullName,
+        dueDate: '2026-11-04T17:00:00.000Z', settledAt: null,
+      })]),
+    });
     const detail = await get(`/${draft.id}`);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({ totalAmount: DEMO_TOTAL, payments: [], items: draft.items.map(({ amount }) => ({ amount })) });
@@ -125,7 +176,7 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
 
     const response = await generate();
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ created: 1, skipped: [expect.objectContaining({ reason: 'ALREADY_EXISTS' })] });
+    expect(await response.json()).toMatchObject({ created: 1, skipped: expect.arrayContaining([expect.objectContaining({ code: 'ALREADY_EXISTS' })]) });
     const v2 = await db.invoice.findFirstOrThrow({ where: { contractId: p101.id, period: DEMO_PERIOD, status: { not: 'CANCELLED' } } });
     expect(v2).toMatchObject({ revision: 2, status: 'DRAFT', paymentCode: `HD${p101.id}-202610-2`, totalAmount: DEMO_TOTAL });
     expect(v2.id).not.toBe(v1.id);
@@ -204,8 +255,9 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
   it('chặn sai quyền và đầu vào sai, báo cấu hình thiếu theo tên tòa nhà', async () => {
     const { building, existing, otherOwner, otherBuilding, tenantUser, unsupportedWater, owner } = demo!;
     expect((await get(`/${existing.id}`, otherOwner)).status).toBe(404);
-    expect((await get(`?buildingId=${building.id}`, otherOwner)).status).toBe(404);
-    expect(await (await get('', otherOwner)).json()).toEqual([]);
+    expect((await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}`, otherOwner)).status).toBe(404);
+    expect((await get('', otherOwner)).status).toBe(400);
+    expect(await (await get(`?buildingId=${otherBuilding.id}&period=${DEMO_PERIOD}`, otherOwner)).json()).toMatchObject({ rows: [], total: 0 });
     expect((await generate(building.id, otherOwner)).status).toBe(404);
     expect((await generate(building.id, tenantUser)).status).toBe(403);
     expect((await get('', tenantUser)).status).toBe(403);
@@ -216,9 +268,13 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     expect((await generate(building.id, owner, { buildingId: building.id, period: DEMO_PERIOD, totalAmount: 1 })).status).toBe(400);
     for (const [b, account] of [[otherBuilding, otherOwner], [unsupportedWater, owner]] as const) {
       const response = await generate(b.id, account);
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining(b.name) });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        created: 0, skipped: expect.arrayContaining([expect.objectContaining({ room: null, message: expect.stringContaining(b.name) })]),
+      });
     }
+    const otherRoom = await db.room.create({ data: { buildingId: otherBuilding.id, name: 'X1', baseRent: 1 } });
+    expect((await generate(0, owner, { scope: 'ROOM', roomId: otherRoom.id, period: DEMO_PERIOD })).status).toBe(404);
   });
 
   it('không dùng một chỉ số cho hai hợp đồng nối tiếp của cùng phòng', async () => {
@@ -230,8 +286,7 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     const response = await generate();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ created: 0, skipped: expect.arrayContaining([
-      expect.objectContaining({ contractId: p101.id, reason: 'MULTIPLE_CONTRACTS' }),
-      expect.objectContaining({ contractId: successor.id, reason: 'MULTIPLE_CONTRACTS' }),
+      expect.objectContaining({ room: { id: p101.roomId, name: 'P101' }, code: 'MULTIPLE_CONTRACTS' }),
     ]) });
     expect(await db.invoice.count({ where: { contractId: { in: [p101.id, successor.id] } } })).toBe(0);
   });

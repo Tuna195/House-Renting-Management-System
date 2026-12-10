@@ -7,7 +7,8 @@ import {
   assertCanApplyPayment, assertCanCancelInvoice, assertCanEditDraft, assertCanIssueInvoice, resolveIssuedStatus, resolvePaymentStatus,
 } from './invoice-state';
 import { coversEntireInvoicePeriod, hasValidElectricityTiers, invoiceDueDate, invoicePeriod, toInvoiceInput } from './invoices.input';
-import type { CancelInvoiceInput, GenerateInvoicesInput, InvoiceFilters, UpdateDraftInput } from './invoices.schema';
+import type { BuildingPeriodInput, CancelInvoiceInput, GenerateInvoicesInput, InvoiceIssueRunInput, InvoicePreflightQuery, UpdateDraftInput } from './invoices.schema';
+import { requireInvoiceBuilding } from './invoices.list';
 
 const invoiceFields = {
   id: true,
@@ -47,20 +48,6 @@ function ownerRoom(ownerId: number, buildingId?: number) {
   return { buildingId, building: { ownerId } };
 }
 
-export async function listInvoices(ownerId: number, { buildingId, period, status }: InvoiceFilters) {
-  if (buildingId !== undefined && !await prisma.building.findFirst({
-    where: { id: buildingId, ownerId },
-    select: { id: true },
-  })) throw new AppError(404, 'Không tìm thấy tòa nhà');
-
-  const invoices = await prisma.invoice.findMany({
-    where: { period, status, contract: { room: ownerRoom(ownerId, buildingId) } },
-    select: { ...invoiceFields, contract: invoiceContractFields(ownerId) },
-    orderBy: [{ period: 'desc' }, { id: 'desc' }],
-  });
-  return invoices.map(presentInvoice);
-}
-
 export async function getInvoice(ownerId: number, id: number) {
   const invoice = await prisma.invoice.findFirst({
     where: { id, contract: { room: ownerRoom(ownerId) } },
@@ -84,112 +71,227 @@ export async function getInvoice(ownerId: number, id: number) {
   return presentInvoice(invoice);
 }
 
-type ContractReference = { roomId: number; roomName: string; contractId: number };
-type SkipReason = 'ALREADY_EXISTS' | 'MULTIPLE_CONTRACTS' | 'PARTIAL_PERIOD';
-type GenerationResult = {
-  created: number;
-  skipped: (ContractReference & { reason: SkipReason })[];
-  missingReadings: ContractReference[];
+export type PreflightCode =
+  | 'INVALID_ELECTRICITY_TIERS' | 'WATER_NOT_PER_M3' | 'INVALID_DUE_DAY'
+  | 'NO_CONTRACT' | 'MULTIPLE_CONTRACTS' | 'PARTIAL_PERIOD'
+  | 'MISSING_READING' | 'ALREADY_EXISTS' | 'INVALID_SERVICE' | 'CALCULATION_ERROR';
+type Ref = { id: number; name: string };
+export type PreflightIssue = { code: PreflightCode; message: string; building: Ref; room: Ref | null; contractId: number | null };
+type Eligible = { building: Ref; room: Ref; contractId: number; totalAmount: number };
+type EligibleDraft = Eligible & { dueDate: Date; items: ReturnType<typeof buildInvoiceItems> };
+
+type BuildingConfig = {
+  name: string;
+  waterBillingType: string;
+  invoiceDueDay: number;
+  electricityTiers: Parameters<typeof hasValidElectricityTiers>[0];
 };
 
-export async function generateInvoices(ownerId: number, { buildingId, period }: GenerateInvoicesInput): Promise<GenerationResult> {
-  const scope = ownerRoom(ownerId, buildingId);
-  const building = await prisma.building.findFirst({
-    where: { id: buildingId, ownerId },
-    select: {
-      name: true, waterPrice: true, waterBillingType: true, invoiceDueDay: true,
-      electricityTiers: { select: { upTo: true, price: true }, orderBy: { upTo: { sort: 'asc', nulls: 'last' } } },
-    },
-  });
-  if (!building) throw new AppError(404, 'Không tìm thấy tòa nhà');
+function buildingConfigIssues(building: BuildingConfig): { code: PreflightCode; message: string }[] {
+  const issues: { code: PreflightCode; message: string }[] = [];
   if (!hasValidElectricityTiers(building.electricityTiers)) {
-    throw new AppError(400, `Tòa nhà “${building.name}” chưa có bảng giá điện bậc thang hợp lệ`);
+    issues.push({ code: 'INVALID_ELECTRICITY_TIERS', message: `Tòa nhà “${building.name}” chưa có bảng giá điện bậc thang hợp lệ` });
   }
   if (building.waterBillingType !== 'PER_M3') {
-    throw new AppError(400, `Tòa nhà “${building.name}” cần cấu hình tính tiền nước theo m³`);
+    issues.push({ code: 'WATER_NOT_PER_M3', message: `Tòa nhà “${building.name}” cần cấu hình tính tiền nước theo m³` });
   }
   if (!Number.isInteger(building.invoiceDueDay) || building.invoiceDueDay < 1 || building.invoiceDueDay > 28) {
-    throw new AppError(400, `Ngày đóng tiền của tòa nhà “${building.name}” phải từ 1 đến 28`);
+    issues.push({ code: 'INVALID_DUE_DAY', message: `Ngày đóng tiền của tòa nhà “${building.name}” phải từ 1 đến 28` });
   }
+  return issues;
+}
 
+/** Kiểm tra mọi phòng trong phạm vi: phòng đủ điều kiện kèm bản nháp, phòng chưa đủ kèm mã lý do. */
+async function checkInvoiceScope(ownerId: number, input: GenerateInvoicesInput) {
+  const { period } = input;
+  const roomIds = input.scope === 'ROOM' ? [input.roomId] : input.scope === 'ROOMS' ? [...new Set(input.roomIds)] : undefined;
+  const roomWhere = roomIds && { id: { in: roomIds } };
   const bounds = invoicePeriod(period);
-  const [contracts, readings] = await Promise.all([
-    prisma.contract.findMany({
-      where: {
-        room: scope,
-        status: { in: ['ACTIVE', 'ENDED'] },
-        startDate: { lt: bounds.next },
-        OR: [{ endDate: null }, { endDate: { gte: bounds.start } }],
-      },
-      select: {
-        id: true, startDate: true, endDate: true, rentPrice: true, roomId: true,
-        room: { select: { name: true } },
-        services: {
-          select: { service: { select: { name: true, price: true, buildingId: true } } },
-          orderBy: { serviceId: 'asc' },
+  const buildings = await prisma.building.findMany({
+    where: {
+      ownerId,
+      ...(input.scope === 'BUILDING' && { id: input.buildingId }),
+      ...(roomWhere && { rooms: { some: roomWhere } }),
+    },
+    select: {
+      id: true, name: true, waterPrice: true, waterBillingType: true, invoiceDueDay: true,
+      electricityTiers: { select: { upTo: true, price: true }, orderBy: { upTo: { sort: 'asc', nulls: 'last' } } },
+      rooms: {
+        where: roomWhere,
+        select: {
+          id: true, name: true,
+          contracts: {
+            where: {
+              status: { in: ['ACTIVE', 'ENDED'] },
+              startDate: { lt: bounds.next },
+              OR: [{ endDate: null }, { endDate: { gte: bounds.start } }],
+            },
+            select: {
+              id: true, startDate: true, endDate: true, rentPrice: true,
+              services: {
+                select: { service: { select: { name: true, price: true, buildingId: true } } },
+                orderBy: { serviceId: 'asc' },
+              },
+              // Hóa đơn đã hủy không chặn việc tạo phiên bản mới cho kỳ.
+              invoices: { where: { period, status: { not: 'CANCELLED' } }, select: { id: true } },
+            },
+            orderBy: { id: 'asc' },
+          },
+          meterReadings: {
+            where: { period },
+            select: { period: true, electricStart: true, electricEnd: true, waterStart: true, waterEnd: true },
+          },
         },
-        // Hóa đơn đã hủy không chặn việc tạo phiên bản mới cho kỳ.
-        invoices: { where: { period, status: { not: 'CANCELLED' } }, select: { id: true } },
+        orderBy: { id: 'asc' },
       },
-      orderBy: [{ roomId: 'asc' }, { id: 'asc' }],
-    }),
-    prisma.meterReading.findMany({
-      where: { period, room: scope },
-      select: { roomId: true, period: true, electricStart: true, electricEnd: true, waterStart: true, waterEnd: true },
-    }),
-  ]);
-  const readingsByRoom = new Map(readings.map((reading) => [reading.roomId, reading]));
-  const contractsPerRoom = new Map<number, number>();
-  for (const { roomId } of contracts) contractsPerRoom.set(roomId, (contractsPerRoom.get(roomId) ?? 0) + 1);
-
-  const result: GenerationResult = { created: 0, skipped: [], missingReadings: [] };
-  const drafts: { reference: ContractReference; data: Omit<Prisma.InvoiceCreateInput, 'paymentCode' | 'revision'> }[] = [];
-  for (const contract of contracts) {
-    const reference = { roomId: contract.roomId, roomName: contract.room.name, contractId: contract.id };
-    if (contract.invoices.length) {
-      result.skipped.push({ ...reference, reason: 'ALREADY_EXISTS' });
-      continue;
-    }
-    if ((contractsPerRoom.get(contract.roomId) ?? 0) > 1) {
-      result.skipped.push({ ...reference, reason: 'MULTIPLE_CONTRACTS' });
-      continue;
-    }
-    const reading = readingsByRoom.get(contract.roomId);
-    if (!reading) {
-      result.missingReadings.push(reference);
-      continue;
-    }
-    if (!coversEntireInvoicePeriod(contract, bounds)) {
-      result.skipped.push({ ...reference, reason: 'PARTIAL_PERIOD' });
-      continue;
-    }
-    if (contract.services.some(({ service }) => service.buildingId !== buildingId)) {
-      throw new AppError(400, `Phòng “${reference.roomName}” có dịch vụ không thuộc tòa nhà`);
-    }
-    try {
-      const items = buildInvoiceItems(toInvoiceInput(contract, reading, building, period));
-      drafts.push({
-        reference,
-        data: {
-          contract: { connect: { id: contract.id, room: scope } },
-          period,
-          status: 'DRAFT',
-          totalAmount: sumItems(items),
-          dueDate: invoiceDueDate(period, building.invoiceDueDay),
-          items: { create: items },
-        },
-      });
-    } catch (error) {
-      const reason = error instanceof Error && error.message
-        ? error.message
-        : 'Kiểm tra chỉ số và các khoản tiền';
-      throw new AppError(400, `Không tính được hóa đơn phòng “${reference.roomName}” kỳ ${period}: ${reason}`);
-    }
+    },
+    orderBy: { id: 'asc' },
+  });
+  if (input.scope === 'BUILDING' && !buildings.length) throw new AppError(404, 'Không tìm thấy tòa nhà');
+  if (roomIds && buildings.reduce((count, { rooms }) => count + rooms.length, 0) !== roomIds.length) {
+    throw new AppError(404, 'Không tìm thấy phòng');
   }
 
-  for (const { reference, data } of drafts) {
-    const { contractId } = reference;
-    const active = { contractId, period, status: { not: 'CANCELLED' as const }, contract: { room: scope } };
+  const periodText = `kỳ ${monthLabel(period)}`;
+  const issues: PreflightIssue[] = [];
+  const eligible: EligibleDraft[] = [];
+  for (const { rooms, ...building } of buildings) {
+    const buildingRef = { id: building.id, name: building.name };
+    const blockers = buildingConfigIssues(building);
+    issues.push(...blockers.map((issue) => ({ ...issue, building: buildingRef, room: null, contractId: null })));
+    for (const { contracts, meterReadings: [reading], ...room } of rooms) {
+      const roomRef = { id: room.id, name: room.name };
+      const skip = (code: PreflightCode, message: string, contractId: number | null = null) => {
+        issues.push({ code, message, building: buildingRef, room: roomRef, contractId });
+      };
+      const [contract] = contracts;
+      if (!contract) {
+        skip('NO_CONTRACT', `Phòng “${room.name}” chưa có hợp đồng hiệu lực trong ${periodText}`);
+        continue;
+      }
+      if (contracts.length > 1) {
+        // Một bộ chỉ số không chia được cho hai hợp đồng nối tiếp.
+        skip('MULTIPLE_CONTRACTS', `Phòng “${room.name}” có ${contracts.length} hợp đồng trong ${periodText}, cần đối chiếu chỉ số`);
+        continue;
+      }
+      if (contract.invoices.length) {
+        skip('ALREADY_EXISTS', `Phòng “${room.name}” đã có hóa đơn ${periodText}`, contract.id);
+        continue;
+      }
+      if (!reading) {
+        skip('MISSING_READING', `Phòng “${room.name}” chưa nhập chỉ số điện, nước ${periodText}`, contract.id);
+        continue;
+      }
+      if (!coversEntireInvoicePeriod(contract, bounds)) {
+        skip('PARTIAL_PERIOD', `Hợp đồng phòng “${room.name}” không phủ đủ ${periodText}, cần xác nhận số ngày thuê`, contract.id);
+        continue;
+      }
+      if (contract.services.some(({ service }) => service.buildingId !== building.id)) {
+        skip('INVALID_SERVICE', `Phòng “${room.name}” có dịch vụ không thuộc tòa nhà`, contract.id);
+        continue;
+      }
+      // Cấu hình tòa nhà sai đã được báo một lần ở cấp tòa nhà.
+      if (blockers.length) continue;
+      try {
+        const items = buildInvoiceItems(toInvoiceInput(contract, reading, building, period));
+        const totalAmount = sumItems(items);
+        eligible.push({
+          building: buildingRef, room: roomRef, contractId: contract.id, totalAmount,
+          dueDate: invoiceDueDate(period, building.invoiceDueDay), items,
+        });
+      } catch (error) {
+        const reason = error instanceof Error && error.message ? error.message : 'Kiểm tra chỉ số và các khoản tiền';
+        skip('CALCULATION_ERROR', `Không tính được hóa đơn phòng “${room.name}” ${periodText}: ${reason}`, contract.id);
+      }
+    }
+  }
+  return { eligible, issues };
+}
+
+const previewPageSize = 10;
+const generationBatchSize = 100;
+
+function previewRow({ building, room, contractId, totalAmount }: EligibleDraft): Eligible {
+  return { building, room, contractId, totalAmount };
+}
+
+function issueCounts(issues: PreflightIssue[]) {
+  const counts: Partial<Record<PreflightCode, number>> = {};
+  for (const { code } of issues) counts[code] = (counts[code] ?? 0) + 1;
+  return counts;
+}
+
+export async function preflightInvoices(ownerId: number, input: GenerateInvoicesInput, view?: InvoicePreflightQuery) {
+  const { eligible, issues } = await checkInvoiceScope(ownerId, input);
+  if (view?.group === 'SUMMARY') {
+    return { readyCount: eligible.length, totalAmount: eligible.reduce((sum, row) => sum + row.totalAmount, 0), issueCounts: issueCounts(issues) };
+  }
+  if (view?.group) {
+    const offset = (view.page - 1) * previewPageSize;
+    if (view.group === 'READY') {
+      return { rows: eligible.slice(offset, offset + previewPageSize).map(previewRow), total: eligible.length };
+    }
+    const group = issues.filter(({ code }) => code === view.group);
+    return { rows: group.slice(offset, offset + previewPageSize), total: group.length };
+  }
+  return { period: input.period, eligible: eligible.map(previewRow), issues };
+}
+
+function paymentCode(contractId: number, period: string, revision: number) {
+  return `HD${contractId}-${period.replace('-', '')}-${revision}`;
+}
+
+async function createDraftBatch(ownerId: number, period: string, drafts: EligibleDraft[]) {
+  return prisma.$transaction(async (tx) => {
+    // Cùng khóa hợp đồng với luồng tạo đơn lẻ; sắp theo ID để hai lô giao nhau không deadlock.
+    const locked = await tx.$queryRaw<{ id: number }[]>`
+      SELECT c.id FROM "Contract" c JOIN "Room" r ON r.id = c."roomId" JOIN "Building" b ON b.id = r."buildingId"
+      WHERE c.id IN (${Prisma.join(drafts.map(({ contractId }) => contractId))}) AND b."ownerId" = ${ownerId}
+      ORDER BY c.id FOR UPDATE OF c`;
+    if (locked.length !== drafts.length) throw new AppError(409, 'Phòng vừa thay đổi, vui lòng kiểm tra và thử lại');
+    const history = await tx.invoice.groupBy({
+      by: ['contractId', 'status'], where: { contractId: { in: locked.map(({ id }) => id) }, period }, _max: { revision: true },
+    });
+    const active = new Set(history.filter(({ status }) => status !== 'CANCELLED').map(({ contractId }) => contractId));
+    const versions = new Map(history.filter(({ status }) => status === 'CANCELLED').map(({ contractId, _max }) => [contractId, _max.revision ?? 0]));
+    const newDrafts = drafts.filter(({ contractId }) => !active.has(contractId));
+    if (!newDrafts.length) return active;
+
+    const created = await tx.invoice.createManyAndReturn({
+      data: newDrafts.map(({ contractId, dueDate, totalAmount }) => {
+        const revision = (versions.get(contractId) ?? 0) + 1;
+        return { contractId, period, totalAmount, dueDate, revision, paymentCode: paymentCode(contractId, period, revision) };
+      }),
+      select: { id: true, contractId: true },
+    });
+    const invoiceIds = new Map(created.map(({ contractId, id }) => [contractId, id]));
+    await tx.invoiceItem.createMany({ data: newDrafts.flatMap(({ contractId, items }) =>
+      items.map((item) => ({ ...item, invoiceId: invoiceIds.get(contractId)! }))) });
+    return active;
+  });
+}
+
+/** Tạo nháp cho phòng đủ điều kiện; phòng bị bỏ qua được trả lại nguyên lý do để hiển thị. */
+export async function generateInvoices(ownerId: number, input: GenerateInvoicesInput) {
+  const { period } = input;
+  const { eligible, issues } = await checkInvoiceScope(ownerId, input);
+  const result = { created: 0, skipped: issues };
+  const alreadyExists = ({ building, room, contractId }: Eligible) => result.skipped.push({
+    code: 'ALREADY_EXISTS', message: `Phòng “${room.name}” đã có hóa đơn kỳ ${monthLabel(period)}`, building, room, contractId,
+  });
+  if (eligible.length > generationBatchSize) {
+    for (let offset = 0; offset < eligible.length; offset += generationBatchSize) {
+      const batch = eligible.slice(offset, offset + generationBatchSize);
+      const active = await createDraftBatch(ownerId, period, batch);
+      result.created += batch.length - active.size;
+      batch.filter(({ contractId }) => active.has(contractId)).forEach(alreadyExists);
+    }
+    return result;
+  }
+
+  for (const draft of eligible) {
+    const { contractId, totalAmount, dueDate, items } = draft;
+    const active = { contractId, period, status: { not: 'CANCELLED' as const }, contract: { room: ownerRoom(ownerId) } };
     try {
       const created = await prisma.$transaction(async (tx) => {
         // Khóa hợp đồng để các request đồng thời cấp revision lần lượt.
@@ -198,22 +300,30 @@ export async function generateInvoices(ownerId: number, { buildingId, period }: 
         const { _max } = await tx.invoice.aggregate({ where: { contractId, period }, _max: { revision: true } });
         const revision = (_max.revision ?? 0) + 1;
         await tx.invoice.create({
-          data: { ...data, revision, paymentCode: `HD${contractId}-${period.replace('-', '')}-${revision}` },
+          data: {
+            contract: { connect: { id: contractId, room: ownerRoom(ownerId) } },
+            period, status: 'DRAFT', totalAmount, dueDate, items: { create: items },
+            revision, paymentCode: paymentCode(contractId, period, revision),
+          },
           select: { id: true },
         });
         return true;
       });
       if (created) result.created++;
-      else result.skipped.push({ ...reference, reason: 'ALREADY_EXISTS' });
+      else alreadyExists(draft);
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
       // Lớp bảo vệ thứ hai: PostgreSQL hủy transaction khi vi phạm unique. Kiểm tra bản thắng ngoài transaction đó.
       const existing = await prisma.invoice.findFirst({ where: active, select: { id: true } });
       if (!existing) throw error;
-      result.skipped.push({ ...reference, reason: 'ALREADY_EXISTS' });
+      alreadyExists(draft);
     }
   }
   return result;
+}
+
+export function summarizeInvoiceGeneration({ created, skipped }: Awaited<ReturnType<typeof generateInvoices>>) {
+  return { created, issueCounts: issueCounts(skipped) };
 }
 
 const MAX_DB_INT = 2_147_483_647;
@@ -241,6 +351,51 @@ function issuedNotice<T extends TenantUsers & { id: number; period: string; tota
     title: `Hóa đơn tháng ${monthLabel(invoice.period)}`,
     body: `Số tiền ${vnd.format(invoice.totalAmount)}, hạn đóng ${vietnamDate.format(invoice.dueDate)}.`,
   };
+}
+
+const issueBatchSize = 100;
+
+/** Mỗi request xử lý một lô và ghi tiến độ cùng transaction với hóa đơn và thông báo. */
+export async function advanceInvoiceIssueRun(ownerId: number, { buildingId, period, runId }: InvoiceIssueRunInput) {
+  await requireInvoiceBuilding(ownerId, buildingId);
+  return prisma.$transaction(async (tx) => {
+    if (!await tx.invoiceIssueRun.findUnique({ where: { id: runId }, select: { id: true } })) {
+      await tx.$executeRaw`
+        INSERT INTO "InvoiceIssueRun" (id, "buildingId", period, "throughId", total)
+        SELECT ${runId}::uuid, ${buildingId}, ${period}, coalesce(max(i.id), 0), count(*)::int
+        FROM "Invoice" i JOIN "Contract" c ON c.id = i."contractId"
+        JOIN "Room" r ON r.id = c."roomId" JOIN "Building" b ON b.id = r."buildingId"
+        WHERE b.id = ${buildingId} AND b."ownerId" = ${ownerId} AND i.period = ${period} AND i.status = 'DRAFT'
+        ON CONFLICT (id) DO NOTHING`;
+    }
+    await tx.$queryRaw`SELECT id FROM "InvoiceIssueRun" WHERE id = ${runId}::uuid FOR UPDATE`;
+    const run = await tx.invoiceIssueRun.findFirst({ where: { id: runId, buildingId, period, building: { ownerId } } });
+    if (!run) throw new AppError(404, 'Không tìm thấy đợt phát hành');
+    if (run.done) return { total: run.total, issued: run.issued, done: true };
+
+    const locked = await tx.$queryRaw<{ id: number }[]>`
+      SELECT i.id FROM "Invoice" i JOIN "Contract" c ON c.id = i."contractId"
+      JOIN "Room" r ON r.id = c."roomId" JOIN "Building" b ON b.id = r."buildingId"
+      WHERE b.id = ${buildingId} AND b."ownerId" = ${ownerId} AND i.period = ${period} AND i.status = 'DRAFT'
+        AND i.id > ${run.afterId} AND i.id <= ${run.throughId}
+      ORDER BY i.id LIMIT ${issueBatchSize} FOR UPDATE OF i`;
+    const ids = locked.map(({ id }) => id);
+    const drafts = ids.length ? await tx.invoice.findMany({ where: { id: { in: ids } }, select: issueFields }) : [];
+    if (drafts.length) {
+      await tx.$executeRaw`UPDATE "Invoice" SET
+        status = CASE WHEN "totalAmount" = 0 THEN 'PAID'::"InvoiceStatus" ELSE 'UNPAID'::"InvoiceStatus" END,
+        "issuedAt" = now() AT TIME ZONE 'UTC', "updatedAt" = now() AT TIME ZONE 'UTC'
+        WHERE id IN (${Prisma.join(ids)})`;
+      await tx.notification.createMany({ data: drafts.map(issuedNotice).flatMap(({ id, title, body, contract }) =>
+        contract.tenants.flatMap(({ tenant }) => tenant.userId === null ? [] : [{ userId: tenant.userId, title, body, link: `/portal/invoices/${id}` }])) });
+    }
+    const afterId = ids.at(-1) ?? run.afterId;
+    return tx.invoiceIssueRun.update({
+      where: { id: runId },
+      data: { afterId, issued: { increment: drafts.length }, done: ids.length < issueBatchSize || afterId === run.throughId },
+      select: { total: true, issued: true, done: true },
+    });
+  });
 }
 
 const issueFields = {
@@ -286,7 +441,7 @@ export async function issueInvoice(ownerId: number, id: number) {
   return getInvoice(ownerId, id);
 }
 
-export async function issueBulkInvoices(ownerId: number, { buildingId, period }: GenerateInvoicesInput) {
+export async function issueBulkInvoices(ownerId: number, { buildingId, period }: BuildingPeriodInput) {
   if (!await prisma.building.findFirst({ where: { id: buildingId, ownerId }, select: { id: true } })) {
     throw new AppError(404, 'Không tìm thấy tòa nhà');
   }
