@@ -319,41 +319,32 @@ body {
 
 .reading-filters.field-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 12px;
 }
 
 .reading-filters.field-row > div {
   max-width: none;
 }
 
-.reading-search {
+/* Màn hẹp: tòa nhà, tháng, tìm phòng mỗi ô một hàng để tên tòa nhà không bị cắt. */
+.reading-filters.field-row > div:nth-child(-n + 3) {
   grid-column: 1 / -1;
 }
 
-.reading-list-meta,
-.reading-pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.reading-list-meta {
-  justify-content: space-between;
-}
-
-.reading-pager .ant-btn {
-  width: 44px;
-  height: 44px;
-}
-
 @media (min-width: 768px) {
-  .reading-filters.field-row {
-    grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr) minmax(175px, 1fr);
+  .reading-filters.field-row > div:nth-child(-n + 3) {
+    grid-column: auto;
   }
 
-  .reading-search {
-    grid-column: auto;
+  .reading-filters.field-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .reading-filters.field-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
@@ -368,8 +359,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.reading-input.ant-input[disabled] {
-  color: #595959;
+.reading-locked-value {
+  padding: 4px 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-mobile-details .reading-locked-value {
+  text-align: left;
+}
+
+.reading-actions .ant-btn-link {
+  padding-inline: 0;
+}
+
+/* Trên điện thoại thanh dính đáy che ô đang nhập khi bàn phím mở. */
+@media (max-width: 575px) {
+  .reading-list > .reading-actions {
+    position: static;
+  }
 }
 
 .reading-field-error {
@@ -386,6 +394,7 @@ body {
   align-items: flex-start;
   gap: 4px;
   padding-top: 4px;
+  white-space: nowrap;
 }
 
 .reading-consumption {
@@ -401,29 +410,22 @@ body {
   vertical-align: top;
 }
 
-.reading-table .ant-table-thead > tr:first-child > th.reading-group--electric {
-  background: #fffbe6;
-  text-align: center;
-}
-
-.reading-table .ant-table-thead > tr:first-child > th.reading-group--water {
-  background: #e6f4ff;
-  text-align: center;
-}
-
-.reading-table .ant-table-cell.reading-group-start {
-  border-inline-start: 2px solid #d9d9d9;
-}
-
 .reading-table .reading-row--locked > td {
-  background: #fafafa;
+  background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
 }
 
+/* Giữ nút lưu trong tầm tay khi danh sách dài hơn màn hình (không áp dụng trên điện thoại, xem media query bên dưới). */
 .reading-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+  padding-block: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  background: var(--ant-color-bg-container, #fff);
 }
 
 /* A disabled button gets no mouse events, so its wrapper takes the hover that opens the Tooltip. */

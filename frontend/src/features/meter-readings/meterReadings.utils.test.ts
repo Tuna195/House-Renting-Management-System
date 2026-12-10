@@ -30,7 +30,7 @@ describe('Validation chỉ số thống nhất', () => {
   });
   it('chỉ số mới nhỏ hơn cũ có lỗi cụ thể và không tạo tiêu thụ', () => {
     const input = row(5); input.values.electricStart = 10;
-    expect(getFieldError(input.values, 'electricEnd')).toContain('nhỏ hơn');
+    expect(getFieldError(input.values, 'electricEnd')).toContain('Nhỏ hơn');
     expect(isReadingValid(input)).toBe(false);
     expect(getConsumption(input, 'electric')).toBeNull();
   });

@@ -29,10 +29,19 @@ function focusAdjacentInput(input: HTMLInputElement, field: ReadingField, backwa
 export function ReadingInputCell({ row, field, serverError, showLabel, onChange }: ReadingInputCellProps) {
   const value = row.values[field];
   const localError = value === undefined ? undefined : getFieldError(row.values, field);
-  const error = row.locked ? undefined : (localError ?? serverError);
+  const error = localError ?? serverError;
   const inputId = `meter-${row.room.id}-${field}`;
   const errorId = `${inputId}-error`;
   const label = READING_FIELDS.find((item) => item.field === field)?.label;
+  // Kỳ đã khóa chỉ để xem: hiện số thường thay vì ô nhập bị disable.
+  if (row.locked) {
+    return (
+      <div>
+        {showLabel && <span className="reading-field-label">{label}</span>}
+        <div className="reading-locked-value">{value ?? '—'}</div>
+      </div>
+    );
+  }
   return (
     <div>
       {showLabel && <label htmlFor={inputId} className="reading-field-label">{label}</label>}
@@ -45,7 +54,6 @@ export function ReadingInputCell({ row, field, serverError, showLabel, onChange 
         data-meter-field={field}
         inputMode="numeric"
         autoComplete="off"
-        disabled={row.locked}
         value={value ?? ''}
         status={error ? 'error' : undefined}
         onChange={(event) => onChange(row.room.id, field, event.target.value)}
