@@ -1,8 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError, notFound } from '../../utils/app-error';
 import { overdueInvoiceWhere } from '../../utils/invoice-overdue';
 import { getBuilding } from '../buildings/buildings.service';
-import type { CreateRoomInput, ListRoomsQuery, UpdateRoomInput } from './rooms.schema';
+import type { CreateRoomInput, ListRoomsQuery, RoomOptionsQuery, UpdateRoomInput } from './rooms.schema';
 
 // Phòng KHÔNG có ownerId → kiểm tra quyền gián tiếp qua tòa nhà: room.building.ownerId.
 // Mọi truy vấn đều phải có điều kiện `building: { ownerId }`.
@@ -45,6 +46,34 @@ export async function listRooms(ownerId: number, query: ListRoomsQuery) {
     primaryTenant: contracts[0]?.tenants[0]?.tenant ?? null,
     hasOverdueInvoice: overdueRoomIds.has(room.id),
   }));
+}
+
+/** Các tầng có phòng trong tòa nhà; null (chưa gán tầng) xếp cuối. */
+export async function listRoomFloors(ownerId: number, buildingId: number) {
+  const rows = await prisma.room.findMany({
+    where: { buildingId, building: { ownerId } },
+    distinct: ['floor'],
+    select: { floor: true },
+    orderBy: { floor: 'asc' },
+  });
+  return rows.map(({ floor }) => floor);
+}
+
+const ROOM_OPTION_LIMIT = 20;
+
+/** Gợi ý cho ô tìm phòng: lọc theo tòa nhà/tầng/trạng thái, tìm không dấu, tối đa 20 phòng. */
+export function listRoomOptions(ownerId: number, { buildingId, floor, status, q, roomId }: RoomOptionsQuery) {
+  const floorFilter = floor === undefined ? Prisma.empty
+    : floor === 'unset' ? Prisma.sql`AND r.floor IS NULL` : Prisma.sql`AND r.floor = ${floor}`;
+  const statusFilter = status ? Prisma.sql`AND r.status = ${status}::"RoomStatus"` : Prisma.empty;
+  const keepSelected = roomId ? Prisma.sql`OR r.id = ${roomId}` : Prisma.empty;
+  return prisma.$queryRaw<{ id: number; name: string; floor: number | null; baseRent: number; maxOccupants: number }[]>`
+    SELECT r.id, r.name, r.floor, r."baseRent", r."maxOccupants"
+    FROM "Room" r JOIN "Building" b ON b.id = r."buildingId"
+    WHERE b.id = ${buildingId} AND b."ownerId" = ${ownerId} ${floorFilter} ${statusFilter}
+      AND (strpos(invoice_search_text(r.name), invoice_search_text(${q})) > 0 ${keepSelected})
+    ORDER BY r.id = ${roomId ?? 0} DESC, r.name, r.id
+    LIMIT ${ROOM_OPTION_LIMIT}`;
 }
 
 export async function getRoom(ownerId: number, id: number) {

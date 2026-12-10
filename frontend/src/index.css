@@ -629,6 +629,35 @@ body {
   white-space: normal;
 }
 
+/* Bảng danh sách (Hóa đơn, Hợp đồng): nền xen kẽ nhẹ, đường kẻ rõ, hover và focus dễ thấy. */
+.data-table .ant-table-tbody > tr.ant-table-row > td {
+  border-bottom-color: var(--ant-color-border, #d9d9d9);
+  vertical-align: top;
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:nth-child(even of .ant-table-row) > td {
+  background: var(--ant-color-fill-quaternary, #fafafa);
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:hover > td,
+.data-table .ant-table-tbody > tr.ant-table-row:focus-within > td {
+  background: var(--ant-color-primary-bg, #e6f4ff);
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:focus-within > td:first-child {
+  box-shadow: inset 3px 0 0 var(--ant-color-primary, #1677ff);
+}
+
+/* antd ẩn chọn số dòng dưới 576px; danh sách vẫn cần đổi 5 ↔ 10 trên điện thoại. */
+.data-table .ant-pagination .ant-pagination-options {
+  display: inline-flex;
+}
+
+.table-room-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .invoice-cell-note {
   font-size: 12px;
   line-height: 1.5;
