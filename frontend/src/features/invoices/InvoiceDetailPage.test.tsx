@@ -69,11 +69,13 @@ it('chi tiết P101 hiển thị bốn khoản và tổng trả từ API trong b
   await renderPage(p101);
   const total = screen.getAllByText(moneyText(3940000)).find((element) => element.closest('tfoot'));
   expect(total).toBeDefined();
-  expect(screen.getByRole('link', { name: /Danh sách hóa đơn/ }).getAttribute('href')).toBe('/invoices');
+  expect(screen.getByRole('link', { name: /Danh sách hóa đơn/ }).getAttribute('href')).toBe('/invoices?buildingId=2&period=2026-10');
   expect(screen.getByText('Nguyễn An')).toBeDefined();
   expect(screen.getByText('05/11/2026')).toBeDefined();
+  expect(screen.getByRole('heading', { level: 1, name: 'Hóa đơn phòng P101' })).toBeDefined();
   expect(screen.getByText('Mã thanh toán')).toBeDefined();
-  expect(screen.getByText(p101.paymentCode)).toBeDefined();
+  expect(screen.getByText(p101.paymentCode).closest('code')).not.toBeNull();
+  expect(screen.getByRole('button', { name: /copy/i })).toBeDefined();
   expect(screen.getByText('Phiên bản')).toBeDefined();
   expect(screen.getByText('Lần 1')).toBeDefined();
   expect(screen.getByText('Nháp')).toBeDefined();
@@ -139,7 +141,9 @@ it('ghi nhận thanh toán mặc định số còn lại và hiển thị lịch
   expect(screen.getByText('Lịch sử thanh toán')).toBeDefined();
   expect(screen.getByText('Chuyển khoản lần 1')).toBeDefined();
   expect(screen.getByText(/02\/11\/2026/).textContent).toContain('10:00');
-  expect(screen.getByText('Còn lại').closest('.ant-statistic')?.textContent?.replace(/\s/g, ' ')).toContain(moneyText(3000000));
+  const remaining = screen.getByText('Còn lại').closest('.ant-statistic');
+  expect(remaining?.textContent?.replace(/\s/g, ' ')).toContain(moneyText(3000000));
+  expect(remaining?.classList.contains('invoice-summary-due')).toBe(true);
 
   fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận thanh toán' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Ghi nhận thanh toán' }));

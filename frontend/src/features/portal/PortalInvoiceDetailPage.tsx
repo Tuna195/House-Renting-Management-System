@@ -7,7 +7,7 @@ import { portalApi } from '../../api/portal';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import { formatDate, formatPeriod, formatVND } from '../../utils/format';
-import { formatInvoiceDueDate, isInvoiceOverdue } from '../invoices/invoiceDates';
+import { formatInvoiceDate, isInvoiceOverdue } from '../invoices/invoiceDates';
 
 const PAYMENT_METHOD_LABEL: Record<'CASH' | 'BANK_TRANSFER' | 'VIETQR', string> = {
   CASH: 'Tiền mặt',
@@ -85,7 +85,7 @@ export default function PortalInvoiceDetailPage() {
                       Hạn đóng
                     </Typography.Text>
                     <Typography.Text strong type={overdue && isUnpaid ? 'danger' : undefined}>
-                      {formatInvoiceDueDate(data.dueDate)}
+                      {formatInvoiceDate(data.dueDate)}
                     </Typography.Text>
                   </div>
                 </Flex>
