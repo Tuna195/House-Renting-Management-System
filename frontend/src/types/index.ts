@@ -227,7 +227,8 @@ export interface InvoiceSummary {
   primaryTenant: { id: number; fullName: string } | null;
 }
 
-export interface InvoiceDetail extends InvoiceSummary {
+export interface InvoiceDetail extends Omit<InvoiceSummary, 'building'> {
+  building: { id: number; name: string; address?: string };
   issuedAt: string | null;
   paymentCode: string;
   note: string | null;
@@ -391,6 +392,7 @@ export interface PortalInvoiceSummary {
 }
 
 export interface PortalInvoiceDetail extends PortalInvoiceSummary {
+  primaryTenant?: { id: number; fullName: string } | null;
   note: string | null;
   items: InvoiceItemRow[];
   payments: {

@@ -195,7 +195,21 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     select: {
       ...portalInvoiceFields,
       note: true,
-      contract: portalInvoiceContractFields,
+      contract: {
+        select: {
+          ...portalInvoiceContractFields.select,
+          tenants: {
+            where: { isPrimary: true },
+            select: {
+              tenant: {
+                select: { id: true, fullName: true },
+              },
+            },
+            orderBy: { tenantId: 'asc' },
+            take: 1,
+          },
+        },
+      },
       items: {
         select: {
           id: true,
@@ -224,7 +238,10 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     throw new AppError(404, 'Không tìm thấy hóa đơn');
   }
 
-  return presentPortalInvoice(invoice);
+  return {
+    ...presentPortalInvoice(invoice),
+    primaryTenant: invoice.contract.tenants?.[0]?.tenant ?? null,
+  };
 }
 
 /**

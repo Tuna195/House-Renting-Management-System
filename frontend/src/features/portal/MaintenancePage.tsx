@@ -21,8 +21,8 @@ import {
   List,
   Modal,
   Segmented,
+  Skeleton,
   Space,
-  Spin,
   Tag,
   Tooltip,
   Typography,
@@ -45,7 +45,14 @@ export default function MaintenancePage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
 
-  const { data = [], isLoading, isRefetching, refetch } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isError,
+    error,
+    isRefetching,
+    refetch,
+  } = useQuery({
     queryKey: QUERY_KEY,
     queryFn: portalApi.listMaintenance,
   });
@@ -190,7 +197,6 @@ export default function MaintenancePage() {
           value={filterStatus}
           onChange={(val) => setFilterStatus(val as string)}
           size={isMobile ? 'middle' : 'large'}
-          block={isMobile}
           options={[
             { label: `Tất cả (${stats.all})`, value: 'ALL' },
             { label: `Chờ duyệt (${stats.open})`, value: 'OPEN' },
@@ -217,10 +223,21 @@ export default function MaintenancePage() {
       </div>
 
       {/* Content List */}
-      {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '60px 0' }}>
-          <Spin size="large" tip="Đang tải danh sách sự cố..." />
-        </div>
+      {isError ? (
+        <Alert
+          type="error"
+          showIcon
+          title={getErrorMessage(error)}
+          action={
+            <Button size="small" onClick={() => void refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      ) : isLoading ? (
+        <Card style={{ borderRadius: 12 }}>
+          <Skeleton active paragraph={{ rows: 4 }} />
+        </Card>
       ) : filteredData.length === 0 ? (
         <Card style={{ borderRadius: 12, textAlign: 'center', padding: '40px 0' }}>
           <Empty

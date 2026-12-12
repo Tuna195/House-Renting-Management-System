@@ -29,9 +29,26 @@ function invoiceContractFields(ownerId: number) {
   } satisfies Prisma.ContractDefaultArgs;
 }
 
-type InvoiceWithContract = Prisma.InvoiceGetPayload<{
-  select: typeof invoiceFields & { contract: ReturnType<typeof invoiceContractFields> };
-}>;
+function invoiceDetailContractFields(ownerId: number) {
+  return {
+    select: {
+      room: { select: { id: true, name: true, building: { select: { id: true, name: true, address: true } } } },
+      tenants: {
+        where: { isPrimary: true, tenant: { ownerId } },
+        select: { tenant: { select: { id: true, fullName: true } } },
+        orderBy: { tenantId: 'asc' },
+        take: 1,
+      },
+    },
+  } satisfies Prisma.ContractDefaultArgs;
+}
+
+type InvoiceWithContract = {
+  contract: {
+    room: { id: number; name: string; building: { id: number; name: string; address?: string } };
+    tenants: { tenant: { id: number; fullName: string } }[];
+  };
+};
 
 function presentInvoice<T extends InvoiceWithContract>({ contract, ...invoice }: T) {
   const { building, ...room } = contract.room;
@@ -64,7 +81,7 @@ export async function getInvoice(ownerId: number, id: number) {
       issuedAt: true,
       paymentCode: true,
       note: true,
-      contract: invoiceContractFields(ownerId),
+      contract: invoiceDetailContractFields(ownerId),
       items: {
         select: { id: true, type: true, description: true, quantity: true, unitPrice: true, amount: true },
         orderBy: { id: 'asc' },

@@ -193,6 +193,7 @@ it('GET /api/portal/invoices/:id trả chi tiết hóa đơn hợp lệ', async 
         name: 'P101',
         building: { id: 1, name: 'Nhà trọ Bách Khoa', address: 'Số 1 Đại Cồ Việt' },
       },
+      tenants: [{ tenant: { id: 7, fullName: 'Nguyễn Văn A' } }],
     },
     items: [
       { id: 1, type: 'RENT', description: 'Tiền phòng tháng 11', quantity: 1, unitPrice: 3500000, amount: 3500000 },
@@ -206,6 +207,7 @@ it('GET /api/portal/invoices/:id trả chi tiết hóa đơn hợp lệ', async 
     id: 55,
     paymentCode: 'HD11202611',
     room: { name: 'P101' },
+    primaryTenant: { id: 7, fullName: 'Nguyễn Văn A' },
     items: [{ description: 'Tiền phòng tháng 11', amount: 3500000 }],
   });
 });

@@ -1,6 +1,6 @@
 // Nhãn và màu Tag cho các trạng thái — dùng chung cho mọi trang để hiển thị thống nhất.
 // Thêm trạng thái của module khác (sự cố, hóa đơn...) vào cuối file này.
-import type { InvoiceStatus, RoomStatus, ServiceUnit } from '../types';
+import type { ContractStatus, InvoiceStatus, MaintenanceStatus, RoomStatus, ServiceUnit } from '../types';
 
 interface StatusDisplay {
   label: string;
@@ -15,6 +15,17 @@ export const INVOICE_STATUS: Record<InvoiceStatus, StatusDisplay> = {
   CANCELLED: { label: 'Đã hủy', color: 'default' },
 };
 
+export const CONTRACT_STATUS: Record<ContractStatus, StatusDisplay> = {
+  ACTIVE: { label: 'Đang hiệu lực', color: 'green' },
+  ENDED: { label: 'Đã kết thúc', color: 'default' },
+  CANCELLED: { label: 'Đã hủy', color: 'red' },
+};
+
+export const CONTRACT_STATUS_OPTIONS = (Object.keys(CONTRACT_STATUS) as ContractStatus[]).map((value) => ({
+  value,
+  label: CONTRACT_STATUS[value].label,
+}));
+
 export const ROOM_STATUS: Record<RoomStatus, StatusDisplay> = {
   VACANT: { label: 'Trống', color: 'green' },
   OCCUPIED: { label: 'Đang thuê', color: 'blue' },
@@ -26,7 +37,6 @@ export const ROOM_STATUS_OPTIONS = (Object.keys(ROOM_STATUS) as RoomStatus[]).ma
   value,
   label: ROOM_STATUS[value].label,
 }));
-import type { MaintenanceStatus } from '../types';
 
 export interface StatusConfig {
   label: string;
