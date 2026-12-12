@@ -129,7 +129,6 @@ export default function MaintenancePage() {
           value={filterStatus}
           onChange={(val) => setFilterStatus(val as string)}
           size={isMobile ? 'middle' : 'large'}
-          block={isMobile}
           options={[
             { label: `Tất cả (${stats.all})`, value: 'ALL' },
             { label: `Chờ duyệt (${stats.open})`, value: 'OPEN' },
@@ -280,14 +279,14 @@ export default function MaintenancePage() {
                         okButtonProps={{ danger: true }}
                         onConfirm={() => updateStatusMutation.mutate({ id: item.id, status: 'REJECTED' })}
                       >
-                        <Button danger size="small" loading={updateStatusMutation.isPending}>
+                        <Button danger size={isMobile ? 'middle' : 'small'} loading={updateStatusMutation.isPending}>
                           Từ chối
                         </Button>
                       </Popconfirm>
 
                       <Button
                         type="primary"
-                        size="small"
+                        size={isMobile ? 'middle' : 'small'}
                         icon={<SyncOutlined />}
                         loading={updateStatusMutation.isPending}
                         onClick={() => updateStatusMutation.mutate({ id: item.id, status: 'IN_PROGRESS' })}
@@ -306,7 +305,7 @@ export default function MaintenancePage() {
                         cancelText="Hủy"
                         okButtonProps={{ danger: true }}
                       >
-                        <Button danger size="small" loading={updateStatusMutation.isPending}>
+                        <Button danger size={isMobile ? 'middle' : 'small'} loading={updateStatusMutation.isPending}>
                           Từ chối / Hủy
                         </Button>
                       </Popconfirm>
@@ -320,7 +319,7 @@ export default function MaintenancePage() {
                       >
                         <Button
                           type="primary"
-                          size="small"
+                          size={isMobile ? 'middle' : 'small'}
                           style={{ backgroundColor: '#16a34a' }}
                           icon={<CheckCircleOutlined />}
                           loading={updateStatusMutation.isPending}
