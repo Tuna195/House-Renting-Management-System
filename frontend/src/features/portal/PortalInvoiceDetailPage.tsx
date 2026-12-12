@@ -1,10 +1,11 @@
-import { ArrowLeftOutlined, QrcodeOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, PrinterOutlined, QrcodeOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Descriptions, Flex, List, Skeleton, Space, Typography } from 'antd';
 import { Link, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
+import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import { formatDate, formatPeriod, formatVND } from '../../utils/format';
 import { formatInvoiceDueDate, isInvoiceOverdue } from '../invoices/invoiceDates';
@@ -19,6 +20,7 @@ export default function PortalInvoiceDetailPage() {
   const { id = '' } = useParams();
   const invoiceId = Number(id);
   const validId = /^[1-9]\d{0,9}$/.test(id) && invoiceId <= 2_147_483_647;
+  const { printing, handlePrint } = useInvoicePrint();
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['portal', 'invoices', 'detail', invoiceId],
@@ -31,14 +33,25 @@ export default function PortalInvoiceDetailPage() {
   const isUnpaid = data ? data.status === 'UNPAID' || data.status === 'PARTIAL' : false;
 
   return (
-    <Flex vertical gap="middle" style={{ maxWidth: 800, margin: '0 auto', paddingBottom: 24, minWidth: 0 }}>
-      <div>
-        <Link to="/portal/invoices">
-          <Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }}>
-            Quay về danh sách hóa đơn
-          </Button>
-        </Link>
-      </div>
+    <>
+      <Flex
+        vertical
+        gap="middle"
+        className="no-print"
+        style={{ maxWidth: 800, margin: '0 auto', paddingBottom: 24, minWidth: 0 }}
+      >
+        <Flex justify="space-between" align="center" wrap="wrap" gap={8}>
+          <Link to="/portal/invoices">
+            <Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }}>
+              Quay về danh sách hóa đơn
+            </Button>
+          </Link>
+          {data && (
+            <Button icon={<PrinterOutlined />} onClick={handlePrint}>
+              In / Lưu PDF
+            </Button>
+          )}
+        </Flex>
 
       {!validId && <Alert type="error" showIcon message="Mã hóa đơn không hợp lệ" />}
       {validId && isPending && (
@@ -174,6 +187,8 @@ export default function PortalInvoiceDetailPage() {
           )}
         </>
       )}
-    </Flex>
+      </Flex>
+      {data && <InvoicePrintView invoice={data} printing={printing} />}
+    </>
   );
 }
