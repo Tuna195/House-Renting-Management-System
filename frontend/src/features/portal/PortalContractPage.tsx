@@ -4,7 +4,7 @@ import { Alert, Card, Descriptions, Empty, Flex, List, Skeleton, Space, Tag, Typ
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
 import { formatDate, formatVND } from '../../utils/format';
-import { SERVICE_UNIT } from '../../utils/status';
+import { CONTRACT_STATUS, SERVICE_UNIT } from '../../utils/status';
 
 export default function PortalContractPage() {
   const { data, isPending, isError, error } = useQuery({
@@ -48,7 +48,7 @@ export default function PortalContractPage() {
                 <span>Phòng {contract.room.name}</span>
               </Space>
             }
-            extra={<Tag color="green">Đang hiệu lực</Tag>}
+            extra={<Tag color={CONTRACT_STATUS[contract.status].color}>{CONTRACT_STATUS[contract.status].label}</Tag>}
             styles={{ body: { padding: 16 } }}
           >
             <Descriptions size="small" column={{ xs: 1, sm: 2 }}>

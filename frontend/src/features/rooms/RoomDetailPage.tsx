@@ -2,7 +2,7 @@
 // Dữ liệu lấy từ một API GET /rooms/:id (backend đã include sẵn hợp đồng và chỉ số).
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Descriptions, Empty, Result, Space, Spin, Table, Tag } from 'antd';
+import { Button, Card, Descriptions, Empty, Result, Skeleton, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
@@ -49,17 +49,21 @@ function ContractSection({ contract }: { contract: Contract | null }) {
         {contract.endDate ? formatDate(contract.endDate) : 'Không thời hạn'}
       </Descriptions.Item>
       <Descriptions.Item label="Dịch vụ" span={2}>
-        {services.length === 0
-          ? '—'
-          : services.map((cs) =>
+        {services.length === 0 ? (
+          'Không có dịch vụ'
+        ) : (
+          <Space size={[4, 6]} wrap>
+            {services.map((cs) =>
               cs.service ? (
-                <Tag key={cs.serviceId}>
+                <Tag key={cs.serviceId} style={{ marginInlineEnd: 0 }}>
                   {cs.service.name}: {formatVND(cs.service.price)}
                   {SERVICE_UNIT[cs.service.unit].suffix}
                   {cs.service.unit === 'PER_QUANTITY' && ` × ${cs.quantity}`}
                 </Tag>
               ) : null,
             )}
+          </Space>
+        )}
       </Descriptions.Item>
     </Descriptions>
   );
@@ -67,8 +71,9 @@ function ContractSection({ contract }: { contract: Contract | null }) {
 
 export default function RoomDetailPage() {
   const navigate = useNavigate();
-  const id = Number(useParams().id);
-  const validId = Number.isInteger(id) && id > 0;
+  const rawId = useParams().id ?? '';
+  const id = Number(rawId);
+  const validId = /^[1-9]\d{0,9}$/.test(rawId) && id <= 2_147_483_647;
 
   const {
     data: room,
@@ -91,7 +96,13 @@ export default function RoomDetailPage() {
       />
     );
   }
-  if (isLoading || !room) return <Spin style={{ display: 'block', margin: '48px auto' }} />;
+  if (isLoading || !room) {
+    return (
+      <Card>
+        <Skeleton active paragraph={{ rows: 5 }} />
+      </Card>
+    );
+  }
 
   const status = ROOM_STATUS[room.status];
   return (

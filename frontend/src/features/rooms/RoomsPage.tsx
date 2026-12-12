@@ -3,7 +3,7 @@
 // còn invalidateQueries(['rooms']) làm mới MỌI danh sách phòng đã cache.
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Input, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -31,8 +31,20 @@ export default function RoomsPage() {
   const [editing, setEditing] = useState<Room | 'new' | null>(null);
 
   // Dùng lại cache ['buildings'] của trang Tòa nhà cho ô chọn tòa nhà
-  const { data: buildings = [] } = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
-  const { data = [], isLoading } = useQuery({
+  const {
+    data: buildings = [],
+    isLoading: loadingBuildings,
+    isError: isBuildingsError,
+    error: buildingsError,
+    refetch: refetchBuildings,
+  } = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
+  const {
+    data = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['rooms', buildingId, status],
     queryFn: () => roomsApi.list({ buildingId, status }),
   });
@@ -209,13 +221,45 @@ export default function RoomsPage() {
           </Space>
         }
       >
+        {(isError || isBuildingsError) && (
+          <Alert
+            type="error"
+            showIcon
+            title={getErrorMessage(error ?? buildingsError)}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  void refetch();
+                  void refetchBuildings();
+                }}
+              >
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
         <Table
           rowKey="id"
           columns={columns}
           dataSource={filtered}
-          loading={isLoading}
+          loading={isLoading || loadingBuildings}
           scroll={{ x: 900 }}
-          locale={keyword ? { emptyText: `Không tìm thấy phòng nào khớp "${keyword}"` } : undefined}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  buildings.length === 0
+                    ? 'Chưa có tòa nhà nào. Hãy tạo tòa nhà trước khi thêm phòng.'
+                    : keyword || buildingId || status
+                      ? `Không tìm thấy phòng nào khớp với bộ lọc hiện tại`
+                      : 'Chưa có phòng nào. Bấm Thêm phòng để bắt đầu.'
+                }
+              />
+            ),
+          }}
         />
 
         <RoomFormModal

@@ -1,6 +1,6 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import dayjs from 'dayjs';
@@ -10,16 +10,11 @@ import { getErrorMessage } from '../../api/client';
 import { PageHeading } from '../../components/PageHeading';
 import type { Contract, ContractInput, ContractStatus } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
+import { CONTRACT_STATUS, CONTRACT_STATUS_OPTIONS } from '../../utils/status';
 import { ContractFormModal } from './ContractFormModal';
 import { isExpiringWithinDays } from './contractDates';
 
 const QUERY_KEY = ['contracts'];
-
-const CONTRACT_STATUS: Record<Contract['status'], { label: string; color: string }> = {
-  ACTIVE: { label: 'Đang hiệu lực', color: 'green' },
-  ENDED: { label: 'Đã kết thúc', color: 'default' },
-  CANCELLED: { label: 'Đã hủy', color: 'red' },
-};
 
 const normalizeSearchText = (value: string) =>
   value
@@ -188,7 +183,7 @@ export default function ContractsPage() {
             style={{ minWidth: 150 }}
             value={status}
             onChange={(value: ContractStatus | undefined) => setStatus(value)}
-            options={Object.entries(CONTRACT_STATUS).map(([value, option]) => ({ value, label: option.label }))}
+            options={CONTRACT_STATUS_OPTIONS}
           />
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setFormOpen(true)}>
             Thêm hợp đồng
@@ -207,7 +202,25 @@ export default function ContractsPage() {
             style={{ marginBottom: 16 }}
           />
         )}
-        <Table rowKey="id" columns={columns} dataSource={filteredContracts} loading={isLoading} scroll={{ x: 900 }} />
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={filteredContracts}
+          loading={isLoading}
+          scroll={{ x: 900 }}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  normalizedSearch || status
+                    ? 'Không tìm thấy hợp đồng nào khớp với bộ lọc'
+                    : 'Chưa có hợp đồng nào. Bấm Thêm hợp đồng để xếp khách vào phòng.'
+                }
+              />
+            ),
+          }}
+        />
         <ContractFormModal
           open={formOpen}
           submitting={createMutation.isPending}

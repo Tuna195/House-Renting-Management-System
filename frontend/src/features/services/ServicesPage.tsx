@@ -2,7 +2,7 @@
 // Xóa dịch vụ đã dùng trong hợp đồng → backend chỉ ẩn (isActive = false) để giữ đúng hợp đồng và hóa đơn cũ.
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Empty, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Card, Empty, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
 import { buildingsApi } from '../../api/buildings';
@@ -22,7 +22,13 @@ export default function ServicesPage() {
   // null = modal đóng; 'new' = đang thêm mới; Service = đang sửa dịch vụ đó
   const [editing, setEditing] = useState<Service | 'new' | null>(null);
 
-  const { data: buildings = [], isLoading: loadingBuildings } = useQuery({
+  const {
+    data: buildings = [],
+    isLoading: loadingBuildings,
+    isError: isBuildingsError,
+    error: buildingsError,
+    refetch: refetchBuildings,
+  } = useQuery({
     queryKey: ['buildings'],
     queryFn: buildingsApi.list,
   });
@@ -32,7 +38,13 @@ export default function ServicesPage() {
     if (buildingId === undefined && buildings.length > 0) setBuildingId(buildings[0].id);
   }, [buildings, buildingId]);
 
-  const { data = [], isLoading } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['services', buildingId],
     queryFn: () => servicesApi.list(buildingId),
     enabled: buildingId !== undefined,
@@ -160,16 +172,42 @@ export default function ServicesPage() {
             Thêm dịch vụ
           </Button>
         </Space>
-        {!loadingBuildings && buildings.length === 0 ? (
+        {(isError || isBuildingsError) && (
+          <Alert
+            type="error"
+            showIcon
+            title={getErrorMessage(error ?? buildingsError)}
+            action={
+              <Button
+                size="small"
+                onClick={() => {
+                  void refetchBuildings();
+                  if (buildingId !== undefined) void refetch();
+                }}
+              >
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        {!loadingBuildings && !isBuildingsError && buildings.length === 0 ? (
           <Empty description="Chưa có tòa nhà nào. Hãy tạo tòa nhà trước khi thêm dịch vụ." />
         ) : (
           <Table
             rowKey="id"
             columns={columns}
             dataSource={data}
-            loading={isLoading}
+            loading={isLoading || loadingBuildings}
             scroll={{ x: 640 }}
-            locale={{ emptyText: <Empty description="Tòa nhà này chưa có dịch vụ" /> }}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="Tòa nhà này chưa có dịch vụ nào. Bấm Thêm dịch vụ để thiết lập phí định kỳ."
+                />
+              ),
+            }}
           />
         )}
 

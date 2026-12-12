@@ -1,6 +1,6 @@
 import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Input, Popconfirm, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Popconfirm, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -169,7 +169,25 @@ export default function TenantsPage() {
             style={{ marginBottom: 16 }}
           />
         )}
-        <Table rowKey="id" columns={columns} dataSource={data} loading={isLoading} scroll={{ x: 900 }} />
+        <Table
+          rowKey="id"
+          columns={columns}
+          dataSource={data}
+          loading={isLoading}
+          scroll={{ x: 900 }}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  searchQuery
+                    ? `Không tìm thấy khách thuê nào khớp "${searchQuery}"`
+                    : 'Chưa có khách thuê nào. Bấm Thêm khách thuê để lưu hồ sơ.'
+                }
+              />
+            ),
+          }}
+        />
 
         <TenantFormModal
           open={editing !== null}

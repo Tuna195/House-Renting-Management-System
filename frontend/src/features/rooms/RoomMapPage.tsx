@@ -3,11 +3,12 @@
 // Dữ liệu lấy lại từ GET /rooms?buildingId= (backend đã include người đại diện và cờ quá hạn).
 import { ExclamationCircleFilled } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Empty, Flex, Select, Space, Spin, Tag, Tooltip, Typography, theme } from 'antd';
+import { Alert, Badge, Button, Card, Empty, Flex, Select, Skeleton, Space, Tag, Tooltip, Typography, theme } from 'antd';
 import type { GlobalToken } from 'antd';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
+import { getErrorMessage } from '../../api/client';
 import { roomsApi } from '../../api/rooms';
 import type { Room, RoomStatus } from '../../types';
 import { formatVND } from '../../utils/format';
@@ -98,7 +99,13 @@ export default function RoomMapPage() {
   // Lưu tòa nhà đang chọn trên URL (?buildingId=2) → bấm vào phòng rồi quay lại vẫn giữ lựa chọn
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data: buildings = [], isLoading: loadingBuildings } = useQuery({
+  const {
+    data: buildings = [],
+    isLoading: loadingBuildings,
+    isError: isBuildingsError,
+    error: buildingsError,
+    refetch: refetchBuildings,
+  } = useQuery({
     queryKey: ['buildings'],
     queryFn: buildingsApi.list,
   });
@@ -106,7 +113,13 @@ export default function RoomMapPage() {
   // Chưa chọn thì mặc định tòa nhà đầu tiên
   const selectedId = Number(searchParams.get('buildingId')) || buildings[0]?.id;
 
-  const { data: rooms = [], isLoading: loadingRooms } = useQuery({
+  const {
+    data: rooms = [],
+    isLoading: loadingRooms,
+    isError: isRoomsError,
+    error: roomsError,
+    refetch: refetchRooms,
+  } = useQuery({
     queryKey: ['rooms', selectedId, undefined], // cùng key với trang Phòng khi lọc theo tòa nhà → dùng chung cache
     queryFn: () => roomsApi.list({ buildingId: selectedId }),
     enabled: !!selectedId,
@@ -132,11 +145,30 @@ export default function RoomMapPage() {
   );
 
   let content;
-  if (loadingBuildings || (selectedId && loadingRooms)) {
-    content = <Spin style={{ display: 'block', margin: '48px auto' }} />;
+  if (isBuildingsError || isRoomsError) {
+    content = (
+      <Alert
+        type="error"
+        showIcon
+        title={getErrorMessage(buildingsError ?? roomsError)}
+        action={
+          <Button
+            size="small"
+            onClick={() => {
+              void refetchBuildings();
+              if (selectedId) void refetchRooms();
+            }}
+          >
+            Thử lại
+          </Button>
+        }
+      />
+    );
+  } else if (loadingBuildings || (selectedId && loadingRooms)) {
+    content = <Skeleton active paragraph={{ rows: 5 }} />;
   } else if (buildings.length === 0) {
     content = (
-      <Empty description="Chưa có tòa nhà nào">
+      <Empty description="Chưa có tòa nhà nào. Bấm Thêm tòa nhà để bắt đầu tạo sơ đồ phòng.">
         <Link to="/buildings">
           <Button type="primary">Thêm tòa nhà</Button>
         </Link>
@@ -144,7 +176,7 @@ export default function RoomMapPage() {
     );
   } else if (rooms.length === 0) {
     content = (
-      <Empty description="Tòa nhà này chưa có phòng">
+      <Empty description="Tòa nhà này chưa có phòng nào. Bấm Thêm phòng để hiển thị sơ đồ tầng.">
         <Link to="/rooms">
           <Button type="primary">Thêm phòng</Button>
         </Link>
