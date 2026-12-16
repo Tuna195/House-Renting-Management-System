@@ -14,7 +14,7 @@ type Row = {
 
 type Totals = {
   total: number; draft: number; due: number; paid: number; cancelled: number;
-  invoiced: number; collected: number; remaining: number; floors: (number | null)[];
+  invoiced: number; collected: number; remaining: number;
 };
 
 export async function requireInvoiceBuilding(ownerId: number, buildingId: number) {
@@ -23,7 +23,7 @@ export async function requireInvoiceBuilding(ownerId: number, buildingId: number
   }
 }
 
-export async function listInvoices(ownerId: number, { buildingId, period, status, q, floor, page, pageSize }: InvoiceFilters) {
+export async function listInvoices(ownerId: number, { buildingId, period, status, q, floor, roomId, page, pageSize }: InvoiceFilters) {
   await requireInvoiceBuilding(ownerId, buildingId);
   const scope = Prisma.sql`FROM "Room" r
     JOIN "Building" b ON b.id = r."buildingId"
@@ -34,6 +34,7 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
     : status === 'DUE' ? Prisma.sql`i.status IN ${debtStatuses}` : Prisma.sql`i.status = ${status}::"InvoiceStatus"`;
   const floorFilter = floor === undefined ? Prisma.empty
     : floor === 'unset' ? Prisma.sql`AND r.floor IS NULL` : Prisma.sql`AND r.floor = ${floor}`;
+  const roomFilter = roomId ? Prisma.sql`AND r.id = ${roomId}` : Prisma.empty;
   const searchFilter = q ? Prisma.sql`AND (
     strpos(invoice_search_text(r.name), invoice_search_text(${q})) > 0 OR EXISTS (
       SELECT 1 FROM "ContractTenant" ct JOIN "Tenant" t ON t.id = ct."tenantId"
@@ -51,7 +52,7 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
           CASE WHEN i.status IN ${debtStatuses} AND i."dueDate" < ${today} THEN 0
             WHEN i.status IN ${debtStatuses} THEN 1 WHEN i.status = 'DRAFT' THEN 2
             WHEN i.status = 'PAID' THEN 3 ELSE 4 END AS priority
-        ${scope} AND ${statusFilter} ${floorFilter} ${searchFilter}
+        ${scope} AND ${statusFilter} ${floorFilter} ${roomFilter} ${searchFilter}
         ORDER BY priority, i."dueDate", r.name, i.id
         LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
       )
@@ -73,15 +74,14 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
       ) settlement ON true
       ORDER BY p.priority, p."dueDate", p."roomName", p.id`,
     prisma.$queryRaw<Totals[]>`
-      SELECT count(*) FILTER (WHERE ${statusFilter} ${floorFilter} ${searchFilter})::int AS total,
+      SELECT count(*) FILTER (WHERE ${statusFilter} ${floorFilter} ${roomFilter} ${searchFilter})::int AS total,
         count(*) FILTER (WHERE i.status = 'DRAFT')::int AS draft,
         count(*) FILTER (WHERE i.status IN ${debtStatuses})::int AS due,
         count(*) FILTER (WHERE i.status = 'PAID')::int AS paid,
         count(*) FILTER (WHERE i.status = 'CANCELLED')::int AS cancelled,
         coalesce(sum(i."totalAmount") FILTER (WHERE i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS invoiced,
         coalesce(sum(i."paidAmount") FILTER (WHERE i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS collected,
-        coalesce(sum(greatest(i."totalAmount" - i."paidAmount", 0)) FILTER (WHERE i.status IN ${debtStatuses}), 0)::float8 AS remaining,
-        coalesce(array_agg(DISTINCT r.floor ORDER BY r.floor), ARRAY[]::int[]) AS floors
+        coalesce(sum(greatest(i."totalAmount" - i."paidAmount", 0)) FILTER (WHERE i.status IN ${debtStatuses}), 0)::float8 AS remaining
       ${scope}`,
   ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
