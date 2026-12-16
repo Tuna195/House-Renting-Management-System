@@ -28,7 +28,7 @@ it('lỗi liên kết input, giữ nguyên số thập phân qua blur và chặn
   expect(input.value).toBe('1.5');
   expect(input.getAttribute('aria-invalid')).toBe('true');
   const errorId = input.getAttribute('aria-describedby');
-  expect(document.getElementById(errorId ?? '')?.textContent).toContain('Chỉ nhập chữ số');
+  expect(document.getElementById(errorId ?? '')?.textContent).toContain('Chỉ nhập số');
   expect(screen.getByRole('button', { name: 'Lưu' }).hasAttribute('disabled')).toBe(true);
   await user.clear(input); await user.type(input, '25');
   expect(input.getAttribute('aria-invalid')).toBe('false');
@@ -53,7 +53,7 @@ it('Enter trong IME không chuyển ô và phòng khóa không cho sửa', () =>
   const first = screen.getByRole('textbox', { name: 'P1 Điện đầu kỳ' });
   first.focus(); fireEvent.keyDown(first, { key: 'Enter', isComposing: true });
   expect(document.activeElement).toBe(first);
-  expect(screen.getByRole('textbox', { name: 'P2 Điện cuối kỳ' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('textbox', { name: 'P2 Điện cuối kỳ' })).toBeNull();
 });
 it('hiển thị lỗi server ngay tại đúng ô khi local validation hợp lệ', () => {
   render(<ReadingInputCell row={{ room: { id: 1, name: 'P1' }, current: null, previous: null,
