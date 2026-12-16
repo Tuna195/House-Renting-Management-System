@@ -64,14 +64,45 @@ body {
   gap: 8px 16px;
 }
 
+/* Router <Link> styled as a dashboard button (avoids nesting <button> inside <a>). */
 .page-action-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 32px;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  padding: 4px 15px;
+  border: 1px solid var(--ant-color-border, #d9d9d9);
+  border-radius: var(--ant-border-radius, 8px);
+  background: var(--ant-color-bg-container, #fff);
+  color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+  font-weight: 500;
+  line-height: 1.5715;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: color 0.2s, border-color 0.2s, background-color 0.2s;
+}
+
+.page-action-link:hover {
+  border-color: var(--ant-color-primary-hover, #4096ff);
+  color: var(--ant-color-primary-hover, #4096ff);
+}
+
+.page-action-link:focus-visible {
+  outline: 3px solid var(--ant-color-primary-border, #91caff);
+  outline-offset: 1px;
+}
+
+.page-action-link--primary {
+  border-color: var(--ant-color-primary, #1677ff);
+  background: var(--ant-color-primary, #1677ff);
+  color: #fff;
+}
+
+.page-action-link--primary:hover {
+  border-color: var(--ant-color-primary-hover, #4096ff);
+  background: var(--ant-color-primary-hover, #4096ff);
+  color: #fff;
 }
 
 .building-card-details {
@@ -101,10 +132,59 @@ body {
   font-size: 16px;
 }
 
+.dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+
+.stat-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  border-radius: var(--ant-border-radius-lg, 8px);
+  background: var(--ant-color-bg-container, #fff);
+  color: inherit;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.stat-card:hover {
+  border-color: var(--ant-color-primary-border, #91caff);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  color: inherit;
+}
+
+.stat-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  color: var(--ant-color-primary, #1677ff);
+  font-size: 20px;
+}
+
+.stat-card .ant-statistic {
+  flex: 1;
+  min-width: 0;
+}
+
 .dashboard-guides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 16px;
+}
+
+.dashboard-guides > .ant-card {
+  height: 100%;
+}
+
+.dashboard-guides > .dashboard-guides-wide {
+  grid-column: 1 / -1;
 }
 
 .ant-card-head-title > h2 {
@@ -112,26 +192,82 @@ body {
   font-size: 16px;
 }
 
+/* Each task is a whole-row link: icon/step + label + description + chevron. */
 .task-list {
   display: grid;
-  gap: 14px;
+  gap: 4px;
   margin: 0;
-  padding-inline-start: 24px;
-}
-
-.task-list a {
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.task-list p {
-  margin: 3px 0 0;
-}
-
-.task-list--plain {
+  padding: 0;
   list-style: none;
-  padding-inline-start: 0;
+  counter-reset: task;
+}
+
+.dashboard-guides-wide .task-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+.task-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-inline: -12px;
+  padding: 10px 12px;
+  border-radius: var(--ant-border-radius, 8px);
+  color: inherit;
+  transition: background-color 0.2s;
+}
+
+.task-link:hover {
+  background: var(--ant-color-fill-tertiary, rgba(0, 0, 0, 0.04));
+  color: inherit;
+}
+
+.task-link:focus-visible {
+  outline: 3px solid var(--ant-color-primary-border, #91caff);
+  outline-offset: -1px;
+}
+
+.task-list:not(.task-list--plain) .task-link::before {
+  counter-increment: task;
+  content: counter(task);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ant-color-primary-bg, #e6f4ff);
+  color: var(--ant-color-primary, #1677ff);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.task-link-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-link-title {
+  display: block;
+  color: var(--ant-color-link, #0958d9);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.task-link-desc {
+  display: block;
+  margin-top: 2px;
+  color: var(--ant-color-text-description, rgba(0, 0, 0, 0.65));
+}
+
+.task-link-arrow {
+  flex: none;
+  margin-top: 6px;
+  color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
+}
+
+.task-link:hover .task-link-arrow {
+  color: var(--ant-color-primary, #1677ff);
 }
 
 .field-row {
