@@ -10,3 +10,4 @@ quan-ly-tro
 venv
 .venv
 docs/
+.vercel
