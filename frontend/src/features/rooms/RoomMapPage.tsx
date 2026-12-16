@@ -169,17 +169,13 @@ export default function RoomMapPage() {
   } else if (buildings.length === 0) {
     content = (
       <Empty description="Chưa có tòa nhà nào. Bấm Thêm tòa nhà để bắt đầu tạo sơ đồ phòng.">
-        <Link to="/buildings">
-          <Button type="primary">Thêm tòa nhà</Button>
-        </Link>
+        <Link className="page-action-link page-action-link--primary" to="/buildings">Thêm tòa nhà</Link>
       </Empty>
     );
   } else if (rooms.length === 0) {
     content = (
       <Empty description="Tòa nhà này chưa có phòng nào. Bấm Thêm phòng để hiển thị sơ đồ tầng.">
-        <Link to="/rooms">
-          <Button type="primary">Thêm phòng</Button>
-        </Link>
+        <Link className="page-action-link page-action-link--primary" to="/rooms">Thêm phòng</Link>
       </Empty>
     );
   } else {

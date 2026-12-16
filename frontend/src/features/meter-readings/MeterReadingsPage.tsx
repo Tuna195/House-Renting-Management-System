@@ -184,7 +184,7 @@ export default function MeterReadingsPage() {
                 onClick={() => saveReadings(editableRows.map(toReading))}>Lưu tất cả</Button>
               <Typography.Text id="reading-save-hint" type="secondary" role="status">{saveHint}</Typography.Text>
               {readyForInvoice && (
-                <Link className="page-action-link" to={{ pathname: '/invoices', search: billingSearch({ buildingId, period }).toString() }}>
+                <Link className="page-action-link page-action-link--primary" to={{ pathname: '/invoices', search: billingSearch({ buildingId, period }).toString() }}>
                   Sang Hóa đơn <ArrowRightOutlined aria-hidden />
                 </Link>
               )}

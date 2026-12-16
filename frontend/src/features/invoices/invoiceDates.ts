@@ -14,3 +14,15 @@ export function formatInvoiceDueDate(value: string) {
 export function isInvoiceOverdue(dueDate: string, now: Date = new Date()) {
   return vietnamDay(new Date(dueDate)) < vietnamDay(now);
 }
+
+const vietnamDateKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+/** Ngày lịch Việt Nam của hạn đóng, dạng YYYY-MM-DD (cho DatePicker). */
+export function invoiceDueDateKey(value: string) {
+  return vietnamDateKey.format(new Date(value));
+}
+
+/** "2026-11-05" → nửa đêm Việt Nam, khớp cách backend lưu hạn đóng. */
+export function toInvoiceDueDate(dateKey: string) {
+  return `${dateKey}T00:00:00+07:00`;
+}
