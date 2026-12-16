@@ -10,7 +10,7 @@ import type { InvoiceSummary } from '../../types';
 import InvoicesPage from './InvoicesPage';
 
 vi.mock('../../api/buildings', () => ({ buildingsApi: { list: vi.fn() } }));
-vi.mock('../../api/invoices', () => ({ invoicesApi: { list: vi.fn(), generate: vi.fn() } }));
+vi.mock('../../api/invoices', () => ({ invoicesApi: { list: vi.fn(), generate: vi.fn(), issueBulk: vi.fn() } }));
 
 const building = {
   id: 4, name: 'Tòa A', address: '', electricityPrice: 3500, waterPrice: 25000,
@@ -75,7 +75,7 @@ it('hiển thị hóa đơn trong bảng gọn và gọi API khi thay đổi ba 
   await selectOption('Tòa nhà', 'Tòa A');
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith({ buildingId: 4, period: undefined, status: undefined }));
   await selectPeriod();
-  expect(invoicesApi.list).toHaveBeenLastCalledWith({ buildingId: 4, period: '2026-10', status: undefined });
+  expect(invoicesApi.list).toHaveBeenCalledWith({ buildingId: 4, period: '2026-10', status: undefined });
   await selectOption('Trạng thái', 'Nháp');
   await waitFor(() => expect(invoicesApi.list).toHaveBeenLastCalledWith({ buildingId: 4, period: '2026-10', status: 'DRAFT' }));
 });
@@ -118,4 +118,36 @@ it('hiển thị thông báo lỗi 400 từ API tạo hóa đơn', async () => {
 
   expect(await screen.findByText(error)).toBeDefined();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('hiển thị Đã thu / Còn nợ cho hóa đơn đã phát hành, không hiển thị cho nháp', async () => {
+  vi.mocked(invoicesApi.list).mockResolvedValue([
+    invoice,
+    { ...invoice, id: 11, room: { id: 102, name: 'P102' }, status: 'PARTIAL', paidAmount: 940000 },
+    { ...invoice, id: 12, room: { id: 103, name: 'P103' }, status: 'PAID', paidAmount: 3940000 },
+  ]);
+  renderPage();
+  await screen.findByRole('link', { name: /P102/ });
+  const text = (pattern: RegExp) => screen.getAllByText(pattern).map(({ textContent }) => textContent?.replace(/\s/g, ' '));
+  expect(text(/^Đã thu/)).toEqual(['Đã thu 940.000 ₫', 'Đã thu 3.940.000 ₫']);
+  expect(text(/^Còn nợ/)).toEqual(['Còn nợ 3.000.000 ₫']);
+});
+
+it('phát hành tất cả nháp của tòa nhà và kỳ sau khi xác nhận số lượng', async () => {
+  vi.mocked(invoicesApi.issueBulk).mockResolvedValue({ issued: 1, invoiceIds: [10] });
+  renderPage();
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: /Phát hành tất cả nháp/ });
+  expect(button.disabled).toBe(true);
+  await selectOption('Tòa nhà', 'Tòa A');
+  await selectPeriod();
+  await waitFor(() => expect(invoicesApi.list).toHaveBeenCalledWith({ buildingId: 4, period: '2026-10', status: 'DRAFT' }));
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(button.textContent).toBe('Phát hành tất cả nháp (1)');
+
+  fireEvent.click(button);
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(dialog.getByText(/1 hóa đơn nháp của Tòa A tháng 10\/2026/)).toBeDefined();
+  fireEvent.click(dialog.getByRole('button', { name: 'Phát hành' }));
+  await waitFor(() => expect(vi.mocked(invoicesApi.issueBulk).mock.calls[0]?.[0]).toEqual({ buildingId: 4, period: '2026-10' }));
+  expect(await screen.findByText('Đã phát hành 1 hóa đơn')).toBeDefined();
 });
