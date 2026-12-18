@@ -9,6 +9,15 @@ const router = Router();
 // Mọi API của portal: bắt buộc đăng nhập và phải có vai trò khách thuê (TENANT)
 router.use(requireAuth, requireRole('TENANT'));
 
+// GET /api/portal/me — Lấy thông tin phòng, tòa nhà và hợp đồng hiệu lực của khách thuê
+router.get('/me', controller.getMe);
+
+// GET /api/portal/invoices — Lấy danh sách hóa đơn của tôi (không gồm nháp DRAFT)
+router.get('/invoices', controller.listInvoices);
+
+// GET /api/portal/invoices/:id — Lấy chi tiết hóa đơn của tôi
+router.get('/invoices/:id', controller.getInvoice);
+
 // GET /api/portal/maintenance — Lấy danh sách yêu cầu sự cố của tôi
 router.get('/maintenance', controller.listMaintenance);
 
@@ -17,6 +26,5 @@ router.post('/maintenance', validateBody(createMaintenanceSchema), controller.cr
 
 // GET /api/portal/contract/active — Lấy thông tin phòng và hợp đồng đang thuê
 router.get('/contract/active', controller.getActiveContract);
-
 
 export default router;

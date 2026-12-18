@@ -1,7 +1,23 @@
 import { api } from './client';
-import type { CreateMaintenanceInput, MaintenanceRequest } from '../types';
+import type {
+  ActiveContract,
+  CreateMaintenanceInput,
+  MaintenanceRequest,
+  PortalInvoiceDetail,
+  PortalInvoiceSummary,
+  PortalMeResponse,
+} from '../types';
 
 export const portalApi = {
+  // Lấy thông tin phòng, tòa nhà và hợp đồng hiệu lực của khách thuê
+  getMe: () => api.get<PortalMeResponse>('/portal/me').then((r) => r.data),
+
+  // Lấy danh sách hóa đơn đã phát hành của khách thuê
+  listInvoices: () => api.get<PortalInvoiceSummary[]>('/portal/invoices').then((r) => r.data),
+
+  // Lấy chi tiết một hóa đơn của khách thuê
+  getInvoice: (id: number) => api.get<PortalInvoiceDetail>(`/portal/invoices/${id}`).then((r) => r.data),
+
   // Lấy danh sách sự cố của khách đang đăng nhập
   listMaintenance: () =>
     api.get<MaintenanceRequest[]>('/portal/maintenance').then((r) => r.data),
@@ -12,5 +28,5 @@ export const portalApi = {
 
   // Lấy hợp đồng đang hiệu lực của khách (trả về null nếu chưa có)
   getActiveContract: () =>
-    api.get<import('../types').ActiveContract | null>('/portal/contract/active').then((r) => r.data),
+    api.get<ActiveContract | null>('/portal/contract/active').then((r) => r.data),
 };

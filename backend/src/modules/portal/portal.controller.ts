@@ -1,6 +1,27 @@
 import type { Request, Response } from 'express';
 import { currentUser } from '../../middlewares/auth';
+import { validationError } from '../../utils/api-errors';
+import { portalInvoiceParamsSchema } from './portal.schema';
 import * as service from './portal.service';
+
+export async function getMe(req: Request, res: Response) {
+  const user = currentUser(req);
+  res.json(await service.getPortalMe(user.id));
+}
+
+export async function listInvoices(req: Request, res: Response) {
+  const user = currentUser(req);
+  res.json(await service.listPortalInvoices(user.id));
+}
+
+export async function getInvoice(req: Request, res: Response) {
+  const params = portalInvoiceParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    throw validationError(params.error.issues);
+  }
+  const user = currentUser(req);
+  res.json(await service.getPortalInvoice(user.id, params.data.id));
+}
 
 export async function listMaintenance(req: Request, res: Response) {
   const user = currentUser(req);

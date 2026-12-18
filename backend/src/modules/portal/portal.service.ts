@@ -1,6 +1,58 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../utils/app-error';
+import { notify } from '../notifications/notifications.service';
 import type { CreateMaintenanceInput } from './portal.schema';
+
+const portalInvoiceFields = {
+  id: true,
+  contractId: true,
+  period: true,
+  revision: true,
+  status: true,
+  totalAmount: true,
+  paidAmount: true,
+  dueDate: true,
+  issuedAt: true,
+  paymentCode: true,
+} satisfies Prisma.InvoiceSelect;
+
+const portalInvoiceContractFields = {
+  select: {
+    room: {
+      select: {
+        id: true,
+        name: true,
+        building: {
+          select: { id: true, name: true, address: true },
+        },
+      },
+    },
+  },
+} satisfies Prisma.ContractDefaultArgs;
+
+type PortalInvoiceWithContract = Prisma.InvoiceGetPayload<{
+  select: typeof portalInvoiceFields & { contract: typeof portalInvoiceContractFields };
+}>;
+
+function presentPortalInvoice<T extends PortalInvoiceWithContract>({ contract, ...invoice }: T) {
+  const { building, ...room } = contract.room;
+  return { ...invoice, building, room };
+}
+
+function portalInvoiceScope(userId: number) {
+  return {
+    // Chỉ hóa đơn đã phát hành: loại nháp và nháp bị hủy, vẫn giữ lịch sử hóa đơn phát hành rồi hủy.
+    issuedAt: { not: null },
+    contract: {
+      tenants: {
+        some: {
+          tenant: { userId },
+        },
+      },
+    },
+  };
+}
 
 /**
  * Lấy hợp đồng đang hiệu lực của khách (trả về null nếu chưa có, không throw lỗi).
@@ -22,6 +74,159 @@ export async function findActiveContractOfUser(userId: number) {
       },
     },
   });
+}
+
+/**
+ * Lấy thông tin tổng quan cổng khách thuê (/api/portal/me):
+ * tài khoản hiện tại, phòng, tòa nhà, hợp đồng hiệu lực, người ở cùng và dịch vụ.
+ */
+export async function getPortalMe(userId: number) {
+  const [user, contract] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phone: true,
+      },
+    }),
+    prisma.contract.findFirst({
+      where: {
+        status: 'ACTIVE',
+        tenants: {
+          some: {
+            tenant: { userId },
+          },
+        },
+      },
+      orderBy: [{ startDate: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        roomId: true,
+        startDate: true,
+        endDate: true,
+        rentPrice: true,
+        deposit: true,
+        status: true,
+        room: {
+          select: {
+            id: true,
+            name: true,
+            floor: true,
+            area: true,
+            maxOccupants: true,
+            building: {
+              select: {
+                id: true,
+                name: true,
+                address: true,
+              },
+            },
+          },
+        },
+        tenants: {
+          orderBy: [{ isPrimary: 'desc' }, { tenantId: 'asc' }],
+          select: {
+            tenantId: true,
+            isPrimary: true,
+            tenant: {
+              select: {
+                id: true,
+                fullName: true,
+                phone: true,
+                email: true,
+              },
+            },
+          },
+        },
+        services: {
+          orderBy: { serviceId: 'asc' },
+          select: {
+            serviceId: true,
+            quantity: true,
+            service: {
+              select: {
+                id: true,
+                name: true,
+                price: true,
+                unit: true,
+                isActive: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  if (!user) {
+    throw new AppError(401, 'Tài khoản không tồn tại');
+  }
+
+  return { user, contract };
+}
+
+/**
+ * Lấy danh sách hóa đơn của khách thuê (chỉ các hóa đơn thuộc hợp đồng mình tham gia và đã phát hành).
+ * Mới nhất hiển thị trên đầu.
+ */
+export async function listPortalInvoices(userId: number) {
+  const invoices = await prisma.invoice.findMany({
+    where: portalInvoiceScope(userId),
+    orderBy: [{ period: 'desc' }, { id: 'desc' }],
+    select: {
+      ...portalInvoiceFields,
+      contract: portalInvoiceContractFields,
+    },
+  });
+
+  return invoices.map(presentPortalInvoice);
+}
+
+/**
+ * Lấy chi tiết 1 hóa đơn của khách thuê.
+ * Dùng findFirst kèm điều kiện userId và đã phát hành để trả 404 nếu không thuộc quyền xem (chống IDOR).
+ */
+export async function getPortalInvoice(userId: number, invoiceId: number) {
+  const invoice = await prisma.invoice.findFirst({
+    where: {
+      id: invoiceId,
+      ...portalInvoiceScope(userId),
+    },
+    select: {
+      ...portalInvoiceFields,
+      note: true,
+      contract: portalInvoiceContractFields,
+      items: {
+        select: {
+          id: true,
+          type: true,
+          description: true,
+          quantity: true,
+          unitPrice: true,
+          amount: true,
+        },
+        orderBy: { id: 'asc' },
+      },
+      payments: {
+        select: {
+          id: true,
+          amount: true,
+          method: true,
+          paidAt: true,
+          note: true,
+        },
+        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+      },
+    },
+  });
+
+  if (!invoice) {
+    throw new AppError(404, 'Không tìm thấy hóa đơn');
+  }
+
+  return presentPortalInvoice(invoice);
 }
 
 /**
@@ -66,7 +271,7 @@ export async function listMyMaintenance(userId: number) {
 export async function createMaintenance(userId: number, input: CreateMaintenanceInput) {
   const contract = await getActiveContractOfUser(userId);
 
-  return prisma.maintenanceRequest.create({
+  const created = await prisma.maintenanceRequest.create({
     data: {
       title: input.title,
       description: input.description,
@@ -81,10 +286,24 @@ export async function createMaintenance(userId: number, input: CreateMaintenance
           id: true,
           name: true,
           building: {
-            select: { id: true, name: true, address: true },
+            select: { id: true, name: true, address: true, ownerId: true },
           },
         },
       },
     },
   });
+
+  // 🔔 Tự động bắn thông báo cho chủ nhà
+  try {
+    const ownerId = created.room.building.ownerId;
+    await notify(ownerId, {
+      title: `⚠️ Sự cố mới phòng ${created.room.name}`,
+      body: `Khách báo: ${input.title}. Nhấn để xem và xử lý.`,
+      link: '/maintenance',
+    });
+  } catch (err) {
+    console.error('Lỗi gửi thông báo cho chủ nhà:', err);
+  }
+
+  return created;
 }

@@ -2,6 +2,12 @@
 # Mỗi người làm module mới thì thêm request mẫu của module mình vào cuối file.
 
 @baseUrl = http://localhost:4000/api
+# Tuần 05: thay giá trị bằng kết quả từ prisma/seed-invoice-demo.ts và API danh sách.
+@invoiceDemoEmail = invoice-owner@example.test
+@invoiceDemoPassword = InvoiceDemo2026!
+@invoiceBuilding = 1
+@invoicePeriod = 2026-10
+@invoiceId = 1
 
 ### Kiểm tra server
 GET {{baseUrl}}/health
@@ -44,6 +50,99 @@ Content-Type: application/json
 
 { "name": "", "electricityPrice": -1 }
 
+# ============================================================================ PHÒNG (TV1)
+
+### Danh sách phòng (tất cả tòa nhà của mình)
+GET {{baseUrl}}/rooms
+Authorization: Bearer {{token}}
+
+### Lọc theo tòa nhà và trạng thái
+GET {{baseUrl}}/rooms?buildingId=1&status=VACANT
+Authorization: Bearer {{token}}
+
+### Tham số lọc sai → 400
+GET {{baseUrl}}/rooms?buildingId=abc&status=XYZ
+Authorization: Bearer {{token}}
+
+### Chi tiết phòng (kèm hợp đồng đang hiệu lực, nếu có)
+GET {{baseUrl}}/rooms/1
+Authorization: Bearer {{token}}
+
+### Tạo phòng
+# @name createRoom
+POST {{baseUrl}}/rooms
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "buildingId": 1,
+  "name": "P401",
+  "floor": 4,
+  "area": 22.5,
+  "baseRent": 3800000,
+  "maxOccupants": 3
+}
+
+### Trùng tên phòng trong cùng tòa nhà → 409 "Tên phòng đã tồn tại trong tòa nhà này"
+POST {{baseUrl}}/rooms
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "buildingId": 1, "name": "P101", "baseRent": 3000000 }
+
+### Sửa phòng (buildingId gửi lên sẽ bị bỏ qua, không chuyển được tòa nhà)
+PATCH {{baseUrl}}/rooms/{{createRoom.response.body.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "baseRent": 4000000, "status": "MAINTENANCE" }
+
+### Xóa phòng vừa tạo → 204
+DELETE {{baseUrl}}/rooms/{{createRoom.response.body.id}}
+Authorization: Bearer {{token}}
+
+### Xóa phòng đã từng có hợp đồng (P101 trong seed) → 409
+DELETE {{baseUrl}}/rooms/1
+Authorization: Bearer {{token}}
+
+### --- Kiểm tra bảo mật: chủ nhà B không đụng được phòng của chủ nhà A ---
+### Đăng ký chủ nhà B (chạy 1 lần; lần sau báo trùng email thì bỏ qua)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{ "email": "chunha-b@demo.vn", "password": "123456", "fullName": "Chủ nhà B" }
+
+### Đăng nhập chủ nhà B
+# @name loginB
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "chunha-b@demo.vn", "password": "123456" }
+
+###
+@tokenB = {{loginB.response.body.token}}
+
+### B xem phòng 1 của A → 404
+GET {{baseUrl}}/rooms/1
+Authorization: Bearer {{tokenB}}
+
+### B sửa phòng 1 của A → 404
+PATCH {{baseUrl}}/rooms/1
+Authorization: Bearer {{tokenB}}
+Content-Type: application/json
+
+{ "baseRent": 1 }
+
+### B tạo phòng vào tòa nhà 1 của A → 404 "Không tìm thấy tòa nhà"
+POST {{baseUrl}}/rooms
+Authorization: Bearer {{tokenB}}
+Content-Type: application/json
+
+{ "buildingId": 1, "name": "P999", "baseRent": 1000000 }
+
+### Danh sách phòng của B → mảng rỗng
+GET {{baseUrl}}/rooms
+Authorization: Bearer {{tokenB}}
 ### =============================================================================
 ### TV4 — CỔNG KHÁCH THUÊ (PORTAL) & BÁO SỰ CỐ
 ### =============================================================================
@@ -72,3 +171,169 @@ Content-Type: application/json
   "description": "Vòi bị rỉ nước liên tục từ tối qua, vặn chặt van vẫn nhỏ giọt. Nhờ chủ nhà gọi thợ qua sớm giúp mình."
 }
 
+
+# ============================================================
+# DỊCH VỤ (TV1 — Tuần 4)
+# ============================================================
+
+### Danh sách dịch vụ của tòa nhà 1 (kèm _count.contractServices = số hợp đồng đang dùng)
+GET {{baseUrl}}/services?buildingId=1
+Authorization: Bearer {{token}}
+
+### Tham số sai → 400
+GET {{baseUrl}}/services?buildingId=abc
+Authorization: Bearer {{token}}
+
+### Tạo dịch vụ
+# @name createService
+POST {{baseUrl}}/services
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "buildingId": 1, "name": "Gửi xe đạp điện", "price": 80000, "unit": "PER_QUANTITY" }
+
+### Tạo trùng tên với dịch vụ đang hoạt động → 409
+POST {{baseUrl}}/services
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "buildingId": 1, "name": "gửi xe đạp điện", "price": 1000 }
+
+### Dữ liệu sai (giá âm, đơn vị lạ) → 400
+POST {{baseUrl}}/services
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "buildingId": 1, "name": "", "price": -5, "unit": "PER_DAY" }
+
+### Sửa dịch vụ (không đổi được buildingId)
+PATCH {{baseUrl}}/services/{{createService.response.body.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "price": 100000 }
+
+### Xóa dịch vụ CHƯA dùng → 204, xóa hẳn
+DELETE {{baseUrl}}/services/{{createService.response.body.id}}
+Authorization: Bearer {{token}}
+
+### Xóa dịch vụ ĐÃ dùng trong hợp đồng (seed) → 200 { archived: true }, chỉ ẩn
+DELETE {{baseUrl}}/services/1
+Authorization: Bearer {{token}}
+
+### Bật lại dịch vụ đã ẩn
+PATCH {{baseUrl}}/services/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "isActive": true }
+
+### Chi tiết phòng: hợp đồng hiện tại (người ở, dịch vụ) + 6 kỳ chỉ số gần nhất
+GET {{baseUrl}}/rooms/1
+Authorization: Bearer {{token}}
+### =============================================================================
+### TV4 (TUẦN 4) — QUẢN LÝ SỰ CỐ PHÍA CHỦ NHÀ & THÔNG BÁO
+### =============================================================================
+
+### Chủ nhà xem danh sách sự cố thuộc các tòa nhà của mình
+GET {{baseUrl}}/maintenance
+Authorization: Bearer {{token}}
+
+### Chủ nhà lọc sự cố theo trạng thái OPEN (Chờ duyệt)
+GET {{baseUrl}}/maintenance?status=OPEN
+Authorization: Bearer {{token}}
+
+### Chủ nhà tiếp nhận xử lý sự cố (Chuyển sang IN_PROGRESS)
+PATCH {{baseUrl}}/maintenance/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "IN_PROGRESS"
+}
+
+### Chủ nhà xác nhận sửa xong hoàn tất (Chuyển sang DONE)
+PATCH {{baseUrl}}/maintenance/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "status": "DONE"
+}
+
+### Xem danh sách thông báo của người dùng (20 cái mới nhất + số chưa đọc)
+GET {{baseUrl}}/notifications
+Authorization: Bearer {{token}}
+
+### Đánh dấu 1 thông báo là đã đọc
+POST {{baseUrl}}/notifications/1/read
+Authorization: Bearer {{token}}
+
+### Đánh dấu tất cả thông báo là đã đọc
+POST {{baseUrl}}/notifications/read-all
+Authorization: Bearer {{token}}
+
+
+
+### Bảng chỉ số (dùng token chủ nhà)
+GET http://localhost:4000/api/meter-readings?buildingId=1&period=2026-10
+Authorization: Bearer {{token}}
+
+### Lưu chỉ số
+PUT http://localhost:4000/api/meter-readings/bulk
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"buildingId":1,"period":"2026-10","readings":[{"roomId":1,"electricStart":100,"electricEnd":120,"waterStart":10,"waterEnd":15}]}
+
+### ID vượt Int32 → 400, không truy vấn database
+GET {{baseUrl}}/meter-readings?buildingId=2147483648&period=2026-10
+Authorization: Bearer {{token}}
+
+### ID dạng số mũ → 400, không diễn giải thành tòa nhà 1000
+GET {{baseUrl}}/meter-readings?buildingId=1e3&period=2026-10
+Authorization: Bearer {{token}}
+
+### Query ID lặp → 400
+GET {{baseUrl}}/meter-readings?buildingId=1&buildingId=2&period=2026-10
+Authorization: Bearer {{token}}
+
+### Đăng nhập chủ nhà của bộ dữ liệu P101–P103
+# @name invoiceLogin
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{invoiceDemoEmail}}", "password": "{{invoiceDemoPassword}}" }
+
+### Tạo hóa đơn nháp. Lần đầu tạo 1, lần sau tạo 0.
+POST {{baseUrl}}/invoices/generate
+Authorization: Bearer {{invoiceLogin.response.body.token}}
+Content-Type: application/json
+
+{ "buildingId": {{invoiceBuilding}}, "period": "{{invoicePeriod}}" }
+
+### Danh sách hóa đơn nháp, P101 có tổng 3.940.000 đ
+GET {{baseUrl}}/invoices?buildingId={{invoiceBuilding}}&period={{invoicePeriod}}&status=DRAFT
+Authorization: Bearer {{invoiceLogin.response.body.token}}
+
+### Chi tiết hóa đơn P101, thay ID bằng id từ kết quả danh sách
+GET {{baseUrl}}/invoices/{{invoiceId}}
+Authorization: Bearer {{invoiceLogin.response.body.token}}
+
+### ---------- TV1 tuần 5: Sơ đồ phòng, tìm kiếm ----------
+
+### Danh sách phòng 1 tòa nhà cho Sơ đồ phòng: mỗi phòng có primaryTenant (người đại diện HĐ ACTIVE)
+### và hasOverdueInvoice (có hóa đơn UNPAID/PARTIAL đã qua dueDate → viền đỏ trên sơ đồ)
+GET {{baseUrl}}/rooms?buildingId=1
+Authorization: Bearer {{token}}
+
+### Khách thuê: mỗi khách có currentRoom; q tìm theo tên, SĐT hoặc tên phòng đang thuê
+GET {{baseUrl}}/tenants?q=P101
+Authorization: Bearer {{token}}
+
+### ---------- TV1 tuần 6: Dashboard ----------
+
+### Số liệu Tổng quan: phòng theo trạng thái + tỷ lệ lấp đầy (%), đã thu tháng này, còn phải thu,
+### số hóa đơn quá hạn, sự cố chưa xong, HĐ hết hạn trong 30 ngày, 5 hóa đơn quá hạn, 5 sự cố mới
+GET {{baseUrl}}/dashboard/summary
+Authorization: Bearer {{token}}

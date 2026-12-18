@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpIdSchema } from '../../validation/id.schema';
 
 export const createMaintenanceSchema = z.object({
   title: z
@@ -16,6 +17,10 @@ export const createMaintenanceSchema = z.object({
     )
     .optional()
     .or(z.literal('')),
+});
+
+export const portalInvoiceParamsSchema = z.object({
+  id: httpIdSchema,
 });
 
 export type CreateMaintenanceInput = z.infer<typeof createMaintenanceSchema>;
