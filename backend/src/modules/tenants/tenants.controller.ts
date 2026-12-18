@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { currentUser } from '../../middlewares/auth';
 import { parseId } from '../../utils/app-error';
+import { requestMeta } from '../../utils/request-meta';
 import * as service from './tenants.service';
 
 export async function list(req: Request, res: Response) {
@@ -32,4 +33,12 @@ export async function createAccount(req: Request, res: Response) {
   const result = await service.createTenantAccount(currentUser(req).id, tenantId, input);
 
   res.status(201).json(result);
+}
+
+export async function revealIdNumber(req: Request, res: Response) {
+  res.json(await service.revealIdNumber(currentUser(req).id, parseId(req.params.id), requestMeta(req)));
+}
+
+export async function anonymize(req: Request, res: Response) {
+  res.json(await service.anonymizeTenant(currentUser(req).id, parseId(req.params.id)));
 }

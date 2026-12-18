@@ -37,7 +37,7 @@ it('returns 404 for another owner tenant before looking up or creating an accoun
 
   expect(db.tenant.findFirst).toHaveBeenCalledWith({
     where: { id: tenant.id, ownerId: 22 },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, anonymizedAt: true },
   });
   expect(db.user.findUnique).not.toHaveBeenCalled();
   expect(db.$transaction).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ it('rechecks ownership and account status in the transaction before creating a u
 
   expect(db.tenant.findFirst).toHaveBeenLastCalledWith({
     where: { id: tenant.id, ownerId: 22 },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, anonymizedAt: true },
   });
   expect(db.user.create).not.toHaveBeenCalled();
 });
@@ -94,6 +94,6 @@ it('rolls back user creation if another request links an account first', async (
   expect(db.tenant.findFirst).toHaveBeenCalledTimes(2);
   expect(db.tenant.findFirst).toHaveBeenNthCalledWith(2, {
     where: { id: tenant.id, ownerId: 22 },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, anonymizedAt: true },
   });
 });

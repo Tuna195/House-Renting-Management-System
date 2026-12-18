@@ -25,6 +25,7 @@ import PortalInvoiceDetailPage from './features/portal/PortalInvoiceDetailPage';
 import PortalInvoicesPage from './features/portal/PortalInvoicesPage';
 import TenantMaintenancePage from './features/portal/MaintenancePage';
 import LandlordMaintenancePage from './features/maintenance/MaintenancePage';
+import NotificationsPage from './features/notifications/NotificationsPage';
 
 // Tự tạo route "Đang phát triển" cho các mục menu chưa làm (có owner trong navigation.tsx)
 const comingSoonRoutes = (nav: NavItem[]): RouteObject[] =>
@@ -57,6 +58,7 @@ export const router = createBrowserRouter([
       { path: 'invoices/:id', element: <InvoiceDetailPage /> },
       // Thêm trang thật ở đây
       { path: 'maintenance', element: <LandlordMaintenancePage /> }, // TV4 — Tuần 4
+      { path: 'notifications', element: <NotificationsPage /> },
       ...comingSoonRoutes(landlordNav),
     ],
   },
@@ -75,6 +77,7 @@ export const router = createBrowserRouter([
       { path: 'invoices/:id', element: <PortalInvoiceDetailPage /> },
       { path: 'contract', element: <TenantContractPage /> },
       { path: 'maintenance', element: <TenantMaintenancePage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
       ...comingSoonRoutes(tenantNav),
     ],
   },

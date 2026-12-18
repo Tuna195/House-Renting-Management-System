@@ -971,3 +971,20 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Thông báo: vạch màu bên trái theo loại, nền nhạt khi chưa đọc */
+.notification-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.notification-item:hover { background: #f5f5f5 !important; }
+.notification-item:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
+.notification-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.notification-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

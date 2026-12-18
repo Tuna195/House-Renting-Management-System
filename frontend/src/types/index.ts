@@ -61,7 +61,8 @@ export type Tenant = {
   fullName: string;
   phone: string;
   email: string | null;
-  idNumber: string | null;
+  idNumberMasked: string | null; // API chỉ trả 4 số cuối dạng ********4321; xem đủ qua revealIdNumber
+  anonymizedAt: string | null;
   dateOfBirth: string | null; // Trả về từ API thường là string ISO
   hometown: string | null;
   note: string | null;
@@ -78,6 +79,9 @@ export type TenantInput = Pick<Tenant, 'fullName' | 'phone'> & {
   hometown?: string | null;
   note?: string | null;
 };
+export type ConsentPurpose = 'WEB_PUSH_REMINDER' | 'EMAIL_REMINDER';
+export type UserConsent = { purpose: ConsentPurpose; granted: boolean; policyVersion: string | null; createdAt: string | null };
+
 export type RoomStatus = 'VACANT' | 'OCCUPIED' | 'MAINTENANCE';
 
 export interface Room {
@@ -252,8 +256,15 @@ export interface InvoiceSummary {
   primaryTenant: { id: number; fullName: string } | null;
 }
 
+/** Kết quả kiểm chứng niêm phong do server tính mỗi lần mở hóa đơn. */
+export interface InvoiceIntegrity {
+  status: 'VALID' | 'TAMPERED' | 'NOT_SEALED';
+  mismatches: string[];
+}
+
 export interface InvoiceDetail extends Omit<InvoiceSummary, 'building'> {
   building: { id: number; name: string; address?: string };
+  integrity?: InvoiceIntegrity;
   issuedAt: string | null;
   paymentCode: string;
   note: string | null;
@@ -379,19 +390,35 @@ export interface CreateMaintenanceInput {
   imageUrl?: string;
 }
 
+export type NotificationCategory =
+  | 'GENERAL' | 'INVOICE_DRAFT_DIGEST' | 'INVOICE_ISSUED' | 'INVOICE_DUE_REMINDER' | 'INVOICE_OVERDUE_REMINDER'
+  | 'INVOICE_OVERDUE_DIGEST' | 'PAYMENT_RECEIVED' | 'MAINTENANCE';
+export type NotificationGroup = 'INVOICE' | 'OVERDUE' | 'MAINTENANCE';
+
 export interface NotificationItem {
   id: number;
-  userId: number;
   title: string;
   body: string;
   link: string | null;
+  category: NotificationCategory;
+  metadata: { buildingName?: string; roomName?: string; period?: string; buildingId?: number } | null;
   readAt: string | null;
   createdAt: string;
+}
+
+export interface NotificationListParams {
+  group?: NotificationGroup;
+  unread?: boolean;
+  page?: number;
+  pageSize?: 10 | 20 | 50;
 }
 
 export interface NotificationListResponse {
   items: NotificationItem[];
   unreadCount: number;
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface ActiveContract {
@@ -489,6 +516,7 @@ export interface PortalInvoiceSummary {
 
 export interface PortalInvoiceDetail extends PortalInvoiceSummary {
   primaryTenant?: { id: number; fullName: string } | null;
+  integrity?: InvoiceIntegrity;
   note: string | null;
   items: InvoiceItemRow[];
   payments: {
@@ -534,3 +562,28 @@ export interface DashboardSummary {
   overdueInvoices: DashboardOverdueInvoice[]; // tối đa 5, quá hạn lâu nhất lên đầu
   recentMaintenance: DashboardMaintenance[]; // tối đa 5 sự cố chưa xử lý xong, mới nhất lên đầu
 }
+
+export type CronRunStatus = 'RUNNING' | 'COMPLETED' | 'FAILED';
+
+export interface DraftJobSummary {
+  period: string;
+  buildings: number;
+  created: number;
+  issueCounts: InvoiceIssueCounts;
+  failedBuildings: { buildingId: number; message: string }[];
+}
+
+export interface CronRun {
+  id: number;
+  jobName: string;
+  trigger: 'SCHEDULED' | 'INTERNAL' | 'MANUAL';
+  status: CronRunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  summary: DraftJobSummary | null;
+  errorMessage: string | null;
+}
+
+export type CronRunOutcome =
+  | { status: 'COMPLETED'; runId: number; summary: DraftJobSummary }
+  | { status: 'FAILED'; runId: number; error: string };

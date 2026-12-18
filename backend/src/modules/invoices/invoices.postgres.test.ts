@@ -130,6 +130,10 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
       expect(await response.json()).toEqual({ issued: 2, total: 2, done: true });
     }
     expect(await db.invoice.findUnique({ where: { id: free.id } })).toMatchObject({ status: 'PAID', paidAmount: 0 });
+    // Phát hành theo lô cũng niêm phong và ghi nhật ký đúng một lần dù hai request chạy đè.
+    const { verifyInvoiceIntegrity } = await import('./invoice-integrity.js');
+    expect(await verifyInvoiceIntegrity(free.id)).toEqual({ status: 'VALID', mismatches: [] });
+    expect(await db.invoiceAuditLog.findMany({ where: { invoiceId: free.id }, select: { action: true } })).toEqual([{ action: 'ISSUED' }]);
     expect(await db.notification.count({ where: { userId: tenantUser.id, link: `/portal/invoices/${free.id}` } })).toBe(1);
     const list = await get(`?buildingId=${building.id}&period=${DEMO_PERIOD}&status=PAID`);
     expect(await list.json()).toMatchObject({ rows: [{ id: free.id, settledAt: null }] });
@@ -162,7 +166,7 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
       include: { items: { orderBy: { id: 'asc' } } },
     });
     expect(draft).toMatchObject({
-      totalAmount: DEMO_TOTAL, status: 'DRAFT', paidAmount: 0, issuedAt: null, revision: 1, paymentCode: `HD${p101.id}-202610-1`,
+      totalAmount: DEMO_TOTAL, status: 'DRAFT', paidAmount: 0, issuedAt: null, revision: 1, paymentCode: expect.stringMatching(/^HD2610[2-9A-Z]{7}$/),
     });
     expect(draft.items.map(({ amount }) => amount)).toEqual([3350000, 315000, 125000, 150000]);
     expect(await db.invoice.count({ where: { contractId: cancelled.id } })).toBe(0);
@@ -208,7 +212,7 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ created: 1, skipped: expect.arrayContaining([expect.objectContaining({ code: 'ALREADY_EXISTS' })]) });
     const v2 = await db.invoice.findFirstOrThrow({ where: { contractId: p101.id, period: DEMO_PERIOD, status: { not: 'CANCELLED' } } });
-    expect(v2).toMatchObject({ revision: 2, status: 'DRAFT', paymentCode: `HD${p101.id}-202610-2`, totalAmount: DEMO_TOTAL });
+    expect(v2).toMatchObject({ revision: 2, status: 'DRAFT', paymentCode: expect.stringMatching(/^HD2610[2-9A-Z]{7}$/), totalAmount: DEMO_TOTAL });
     expect(v2.id).not.toBe(v1.id);
     expect(await db.invoice.findUniqueOrThrow({ where: { id: v1.id }, include: { items: true } })).toEqual(cancelled);
     expect(cancelled).toMatchObject({ status: 'CANCELLED', revision: 1, note: 'Sai chỉ số' });

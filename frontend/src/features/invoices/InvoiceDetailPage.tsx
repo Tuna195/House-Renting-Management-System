@@ -9,6 +9,7 @@ import { invoicesApi } from '../../api/invoices';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
+import { IntegrityAlert } from '../../components/IntegrityAlert';
 import { PageHeading } from '../../components/PageHeading';
 import type { InvoiceDetail } from '../../types';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
@@ -148,6 +149,7 @@ export function InvoiceDetail({ id, overlay }: {
       {isError && <Alert type="error" title={getErrorMessage(error)} />}
       {data && (
         <>
+          <IntegrityAlert integrity={data.integrity} audience="LANDLORD" />
           <Button icon={<PrinterOutlined />} onClick={handlePrint}>In / Lưu PDF</Button>
           <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="Tòa nhà">{data.building.name}</Descriptions.Item>

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../utils/app-error';
+import { verifyInvoiceIntegrity, withSnapshotNames } from '../invoices/invoice-integrity';
 import { notify } from '../notifications/notifications.service';
 import type { CreateMaintenanceInput } from './portal.schema';
 
@@ -197,6 +198,7 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     select: {
       ...portalInvoiceFields,
       note: true,
+      issuedSnapshot: true,
       contract: {
         select: {
           ...portalInvoiceContractFields.select,
@@ -240,10 +242,9 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     throw new AppError(404, 'Không tìm thấy hóa đơn');
   }
 
-  return {
-    ...presentPortalInvoice(invoice),
-    primaryTenant: invoice.contract.tenants?.[0]?.tenant ?? null,
-  };
+  const { issuedSnapshot, ...rest } = invoice;
+  const view = { ...presentPortalInvoice(rest), primaryTenant: rest.contract.tenants?.[0]?.tenant ?? null };
+  return { ...withSnapshotNames(view, issuedSnapshot), integrity: await verifyInvoiceIntegrity(invoiceId) };
 }
 
 /**
@@ -314,9 +315,13 @@ export async function createMaintenance(userId: number, input: CreateMaintenance
   try {
     const ownerId = created.room.building.ownerId;
     await notify(ownerId, {
-      title: `⚠️ Sự cố mới phòng ${created.room.name}`,
+      title: `Sự cố mới phòng ${created.room.name}`,
       body: `Khách báo: ${input.title}. Nhấn để xem và xử lý.`,
       link: '/maintenance',
+      category: 'MAINTENANCE',
+      metadata: {
+        buildingId: created.room.building.id, buildingName: created.room.building.name, roomId: created.room.id, roomName: created.room.name,
+      },
     });
   } catch (err) {
     console.error('Lỗi gửi thông báo cho chủ nhà:', err);

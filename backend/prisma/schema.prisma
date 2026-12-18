@@ -41,6 +41,7 @@ model User {
   maintenanceRequests MaintenanceRequest[]
   notifications      Notification[]
   pushSubscriptions  PushSubscription[]
+  consents           UserConsent[]
 }
 
 // ----------------------------------------------------------------------------- Tòa nhà, phòng, dịch vụ
@@ -135,7 +136,10 @@ model Tenant {
   fullName    String
   phone       String
   email       String?
-  idNumber    String? // Số CCCD
+  idNumber    String? // Số CCCD, mã hóa AES-256-GCM dạng enc:v1:... (pii-crypto.ts)
+  idNumberHash  String? // HMAC của CCCD chuẩn hóa: tra trùng mà không cần giải mã
+  idNumberLast4 String? // 4 số cuối để hiện ********4321
+  anonymizedAt  DateTime? // Đã ẩn danh theo yêu cầu xóa dữ liệu cá nhân
   dateOfBirth DateTime?
   hometown    String?
   note        String?
@@ -171,6 +175,7 @@ model Contract {
   invoices Invoice[]
 
   @@index([roomId])
+  @@index([status, startDate, endDate]) // Lọc hợp đồng giao kỳ khi tạo nháp
 }
 
 // Bảng nối nhiều-nhiều: 1 hợp đồng có nhiều người ở, 1 người là đại diện
@@ -239,17 +244,64 @@ model Invoice {
   issuedAt    DateTime?
   paymentCode String        @unique // Mã ghi trong nội dung chuyển khoản, VD "HD000123" — dùng để đối soát webhook
   note        String?
+  lastRemindedAt DateTime? // Bản sao lần nhắc gần nhất để danh sách hiện "Đã nhắc lúc ..." không phải JOIN log
+  // Đóng băng lúc phát hành: { sealed: phần tài chính + tên tòa/phòng (được băm), party: tên khách (không băm, xóa được khi ẩn danh) }
+  issuedSnapshot      Json?
+  integrityHash       String? // HMAC-SHA256 hex của sealed, khóa INVOICE_INTEGRITY_SECRET
+  integrityKeyVersion Int?
+  integrityAlgorithm  IntegrityAlgorithm?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  contract Contract      @relation(fields: [contractId], references: [id])
-  items    InvoiceItem[]
-  payments Payment[]
+  contract     Contract             @relation(fields: [contractId], references: [id])
+  items        InvoiceItem[]
+  payments     Payment[]
+  reminderLogs InvoiceReminderLog[]
 
   // Ngoài ra migration invoice_versioning có partial unique index "Invoice_one_active_per_period_key"
   // (contractId, period) WHERE status <> 'CANCELLED': mỗi kỳ chỉ một hóa đơn chưa hủy. Prisma 6 không khai báo được, đừng xóa.
   @@unique([contractId, period, revision])
   @@index([period, contractId])
+  @@index([status, dueDate]) // Cron nhắc nợ quét UNPAID/PARTIAL theo hạn
+}
+
+enum IntegrityAlgorithm {
+  HMAC_SHA256
+  ED25519 // Dự phòng nâng cấp chữ ký bất đối xứng, chưa dùng
+}
+
+enum InvoiceAuditAction {
+  DRAFT_CREATED_CRON
+  DRAFT_CREATED_MANUAL
+  DRAFT_EDITED
+  ISSUED
+  PAYMENT_APPLIED
+  CANCELLED
+  REMINDED
+}
+
+enum AuditActorType {
+  CRON
+  LANDLORD
+  TENANT
+  WEBHOOK
+}
+
+// Nhật ký chỉ thêm: trigger DB chặn UPDATE/DELETE; logHash nối chuỗi theo prevLogHash của dòng trước cùng hóa đơn.
+// Không khai báo FK để nhật ký sống lâu hơn hóa đơn.
+model InvoiceAuditLog {
+  id          Int                @id @default(autoincrement())
+  invoiceId   Int
+  seq         Int // 1, 2, 3... theo từng hóa đơn; hụt số là có dòng bị xóa
+  action      InvoiceAuditAction
+  actorType   AuditActorType
+  actorId     Int?
+  payload     Json
+  prevLogHash String?
+  logHash     String
+  createdAt   DateTime           @default(now())
+
+  @@unique([invoiceId, seq])
 }
 
 model InvoiceIssueRun {
@@ -334,16 +386,90 @@ model MaintenanceRequest {
   createdBy User @relation(fields: [createdById], references: [id])
 }
 
+enum NotificationCategory {
+  GENERAL
+  INVOICE_DRAFT_DIGEST // Chủ nhà: gom nháp mới theo (tòa, kỳ)
+  INVOICE_ISSUED
+  INVOICE_DUE_REMINDER // Khách: sắp đến hạn / đúng hạn
+  INVOICE_OVERDUE_REMINDER // Khách: quá hạn
+  INVOICE_OVERDUE_DIGEST // Chủ nhà: gom phòng quá hạn theo (tòa, kỳ)
+  PAYMENT_RECEIVED
+  MAINTENANCE
+}
+
 model Notification {
-  id        Int       @id @default(autoincrement())
+  id        Int                  @id @default(autoincrement())
   userId    Int
   title     String
   body      String
   link      String? // Đường dẫn trong app, VD "/portal/invoices/12"
+  category  NotificationCategory @default(GENERAL)
+  // { buildingId, buildingName, roomId?, roomName?, period?, invoiceId?, count?, missingAccountCount? }
+  metadata  Json?
+  dedupeKey String?              @unique // Chặn ghi đúp cùng một sự kiện khi job chạy lại
   readAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime             @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  // Chuông và trang thông báo: 20 tin mới nhất của một người. Đếm chưa đọc dùng partial index
+  // "Notification_userId_unread_idx" (userId) WHERE "readAt" IS NULL trong migration, Prisma 6 không khai báo được.
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING // Đang được một worker giữ; nextRetryAt là hạn giữ, quá hạn thì worker khác nhận lại
+  SENT
+  DEAD // Hết 5 lần thử
+}
+
+// Outbox gửi kênh ngoài (Web Push, Email): ghi cùng transaction với Notification, worker SKIP LOCKED xả dần.
+model NotificationDelivery {
+  id             Int                 @id @default(autoincrement())
+  notificationId Int
+  userId         Int
+  channel        NotificationChannel
+  status         DeliveryStatus      @default(PENDING)
+  attempts       Int                 @default(0)
+  nextRetryAt    DateTime            @default(now())
+  lastError      String?
+  createdAt      DateTime            @default(now())
+  sentAt         DateTime?
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt, id])
+}
+
+enum ReminderStage {
+  UPCOMING // Trước hạn 1-2 ngày
+  DUE_TODAY
+  OVERDUE // Lặp mỗi 3 ngày kể từ ngày +1
+}
+
+enum NotificationChannel {
+  IN_APP
+  WEB_PUSH
+  EMAIL
+}
+
+// Mỗi (hóa đơn, mốc, chu kỳ) chỉ một dòng: chèn được dòng log mới được gửi thông báo, chạy lại bao nhiêu lần cũng không gửi trùng.
+model InvoiceReminderLog {
+  id               Int                 @id @default(autoincrement())
+  invoiceId        Int
+  stage            ReminderStage
+  cycleBucket      String // "UPCOMING", "DUE:0", "OVERDUE:0" (ngày +1..+3), "OVERDUE:1" (+4..+6)...
+  channel          NotificationChannel @default(IN_APP)
+  sentAt           DateTime            @default(now())
+  recipientCount   Int                 @default(0)
+  skippedNoAccount Boolean             @default(false) // Không khách nào có tài khoản: chủ nhà phải tự liên hệ
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([invoiceId, stage, cycleBucket])
+  @@index([invoiceId, stage, sentAt(sort: Desc)])
 }
 
 // Đăng ký nhận Web Push của từng trình duyệt (1 người có thể có nhiều thiết bị)
@@ -356,4 +482,97 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------------------------------- Cron Job (docs/specs/cron-job)
+
+enum CronJobStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum CronTrigger {
+  SCHEDULED // Lịch chạy trong tiến trình (croner)
+  INTERNAL // Bộ lập lịch ngoài gọi endpoint nội bộ có chữ ký
+  MANUAL // Chủ nhà bấm "Chạy ngay"
+}
+
+// Mỗi dòng là một lượt chạy và cũng là khóa lease: (jobName, runKey) duy nhất chặn hai tiến trình chạy chồng.
+model CronJobRun {
+  id             Int           @id @default(autoincrement())
+  jobName        String
+  runKey         String // VD "2026-11:2026-12-02" (lịch ngày) hoặc "manual:<ownerId>:<phút>"
+  trigger        CronTrigger
+  ownerId        Int? // Có khi chủ nhà chạy tay: kết quả chỉ thuộc phạm vi chủ nhà đó
+  status         CronJobStatus @default(RUNNING)
+  leaseToken     String        @db.Uuid
+  leaseExpiresAt DateTime
+  attempts       Int           @default(1)
+  startedAt      DateTime      @default(now())
+  finishedAt     DateTime?
+  summary        Json?
+  errorMessage   String?
+
+  @@unique([jobName, runKey])
+  @@index([ownerId, startedAt])
+}
+
+// ----------------------------------------------------------------------------- Dữ liệu cá nhân (docs/specs/cron-job/05)
+
+enum ConsentPurpose {
+  ACCOUNT_PROCESSING
+  AUTO_REMINDER_IN_APP
+  WEB_PUSH_REMINDER
+  EMAIL_REMINDER
+}
+
+/// Sổ đồng ý chỉ thêm dòng: dòng mới nhất theo (userId, purpose) là trạng thái hiện tại, dòng cũ là lịch sử.
+model UserConsent {
+  id            Int            @id @default(autoincrement())
+  userId        Int
+  purpose       ConsentPurpose
+  policyVersion String
+  granted       Boolean
+  grantedAt     DateTime?
+  revokedAt     DateTime?
+  ipAddress     String?
+  createdAt     DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, id(sort: Desc)])
+}
+
+enum AuthEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  LOGOUT
+}
+
+/// Nhật ký đăng nhập/đăng xuất (Luật An ninh mạng 2025). Không FK để còn giữ khi tài khoản bị ẩn danh.
+model AuthAuditLog {
+  id        Int           @id @default(autoincrement())
+  userId    Int?
+  eventType AuthEventType
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// Mỗi lần xem đầy đủ dữ liệu cá nhân đã che (VD số CCCD).
+model PiiAccessLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int
+  tenantId  Int
+  field     String
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([createdAt])
 }

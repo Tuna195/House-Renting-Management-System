@@ -16,6 +16,13 @@ const db = vi.hoisted(() => ({
   maintenanceRequest: { findMany: vi.fn(), create: vi.fn() },
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
+vi.mock('../invoices/invoice-audit', async (original) => ({
+  ...await original<object>(), appendInvoiceAudit: (await import('../../../test-utils/integrity-mock')).integrityMocks.appendInvoiceAudit,
+}));
+vi.mock('../invoices/invoice-integrity', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return { ...await original<object>(), sealInvoices: integrityMocks.sealInvoices, verifyInvoiceIntegrity: integrityMocks.verifyInvoiceIntegrity };
+});
 
 const app = express();
 app.use(express.json());

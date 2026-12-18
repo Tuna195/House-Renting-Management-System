@@ -4,6 +4,7 @@ import { Alert, Button, Card, Descriptions, Flex, List, Skeleton, Space, Typogra
 import { Link, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
+import { IntegrityAlert } from '../../components/IntegrityAlert';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
@@ -63,6 +64,7 @@ export default function PortalInvoiceDetailPage() {
 
       {data && (
         <>
+          <IntegrityAlert integrity={data.integrity} audience="TENANT" />
           <Card styles={{ body: { padding: 16 } }}>
             <Flex vertical gap={12}>
               <Flex justify="space-between" align="flex-start" wrap="wrap" gap={8}>

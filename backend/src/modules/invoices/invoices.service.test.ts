@@ -1,20 +1,33 @@
 import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { notify } from '../notifications/notifications.service';
+import { notifyBatch } from '../notifications/notifications.service';
+import { mockDraftBatch } from '../../../test-utils/draft-batch-mock';
 import {
   applyPayment, cancelInvoice, generateInvoices, issueBulkInvoices, issueInvoice, preflightInvoices, updateDraftInvoice,
 } from './invoices.service';
 
 const db = vi.hoisted(() => ({
   building: { findFirst: vi.fn(), findMany: vi.fn() },
-  invoice: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
+  invoice: {
+    findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), groupBy: vi.fn(), createManyAndReturn: vi.fn(),
+  },
   invoiceItem: { deleteMany: vi.fn(), createMany: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
-vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
+vi.mock('../notifications/notifications.service', () => ({ notifyBatch: vi.fn() }));
+vi.mock('./invoice-audit', async (original) => ({
+  ...await original<object>(), appendInvoiceAudit: (await import('../../../test-utils/integrity-mock')).integrityMocks.appendInvoiceAudit,
+}));
+vi.mock('./invoice-integrity', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return { ...await original<object>(), sealInvoices: integrityMocks.sealInvoices, verifyInvoiceIntegrity: integrityMocks.verifyInvoiceIntegrity };
+});
+/** Mọi dòng thông báo đã gửi qua notifyBatch. */
+const notified = () => vi.mocked(notifyBatch).mock.calls.flatMap(([rows]) => rows);
 
 const building = {
   id: 10, name: 'Nhà A', invoiceDueDay: 5, waterPrice: 25000, waterBillingType: 'PER_M3',
@@ -37,7 +50,10 @@ beforeEach(() => {
   db.building.findMany.mockResolvedValue(withRooms(room(101)));
   db.$transaction.mockImplementation((execute) => execute(db));
   db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
+  mockDraftBatch(db);
 });
+
+const createdDrafts = () => db.invoice.createManyAndReturn.mock.calls.flatMap(([{ data }]) => data);
 
 it('tạo nháp cho phòng đủ điều kiện và trả lý do từng phòng bị bỏ qua', async () => {
   db.building.findMany.mockResolvedValue(withRooms(
@@ -54,12 +70,13 @@ it('tạo nháp cho phòng đủ điều kiện và trả lý do từng phòng b
     expect.objectContaining({ code: 'NO_CONTRACT', room: { id: 104, name: 'P104' }, contractId: null }),
   ]);
   expect(db.$transaction).toHaveBeenCalledTimes(1);
-  expect(db.$executeRaw).toHaveBeenCalledTimes(1);
-  expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-    totalAmount: 3940000, status: 'DRAFT', revision: 1, paymentCode: 'HD1-202610-1',
-    contract: { connect: { id: 1, ...ownerScope } },
-    items: { create: [3350000, 315000, 125000, 150000].map((amount) => expect.objectContaining({ amount })) },
-  }) }));
+  // Lô khóa hợp đồng theo đúng chủ nhà rồi khóa chỉ số của các phòng trong lô.
+  expect(db.$queryRaw.mock.calls[0]).toContain(1);
+  expect(db.$queryRaw.mock.calls[1]).toContain('2026-10');
+  expect(createdDrafts()).toEqual([expect.objectContaining({ contractId: 1, totalAmount: 3940000, revision: 1, paymentCode: expect.stringMatching(/^HD2610[2-9A-Z]{7}$/) })]);
+  expect(db.invoiceItem.createMany).toHaveBeenCalledWith({
+    data: [3350000, 315000, 125000, 150000].map((amount) => expect.objectContaining({ amount, invoiceId: 500 })),
+  });
   const query = db.building.findMany.mock.calls[0][0];
   expect(query.where).toEqual({ ownerId: 1, id: 10 });
   expect(query.select.rooms.select.contracts.where).toEqual({
@@ -103,41 +120,44 @@ it('preflight trả phòng đủ điều kiện kèm tổng tiền dự kiến m
   expect(db.$transaction).not.toHaveBeenCalled();
 });
 
-const activeInvoice = {
-  where: { contractId: 1, period: '2026-10', status: { not: 'CANCELLED' }, contract: ownerScope },
-  select: { id: true },
-};
-
 it('tạo phiên bản kế tiếp khi các bản trước của kỳ đã hủy', async () => {
-  db.invoice.findFirst.mockResolvedValueOnce(null);
-  db.invoice.aggregate.mockResolvedValueOnce({ _max: { revision: 2 } });
+  db.invoice.groupBy.mockResolvedValueOnce([{ contractId: 1, status: 'CANCELLED', _max: { revision: 2 } }]);
   expect(await generateInvoices(1, request)).toMatchObject({ created: 1, skipped: [] });
-  expect(db.invoice.findFirst).toHaveBeenCalledWith(activeInvoice);
-  expect(db.invoice.aggregate).toHaveBeenCalledWith({ where: { contractId: 1, period: '2026-10' }, _max: { revision: true } });
-  expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({
-    data: expect.objectContaining({ revision: 3, paymentCode: 'HD1-202610-3' }),
-  }));
+  expect(createdDrafts()).toEqual([expect.objectContaining({ revision: 3, paymentCode: expect.stringMatching(/^HD2610[2-9A-Z]{7}$/) })]);
 });
 
 it('bỏ qua ALREADY_EXISTS nếu trong transaction thấy đã có hóa đơn chưa hủy', async () => {
-  db.invoice.findFirst.mockResolvedValueOnce({ id: 11 });
+  db.invoice.groupBy.mockResolvedValueOnce([{ contractId: 1, status: 'DRAFT', _max: { revision: 1 } }]);
   expect(await generateInvoices(1, request)).toMatchObject({
     created: 0, skipped: [{ contractId: 1, code: 'ALREADY_EXISTS' }],
   });
-  expect(db.invoice.create).not.toHaveBeenCalled();
+  expect(db.invoice.createManyAndReturn).not.toHaveBeenCalled();
 });
 
-it('xử lý P2002 nếu xác nhận có hóa đơn chưa hủy trong đúng phạm vi, ngược lại ném lại lỗi', async () => {
+it('P2002 (lô khác vừa ghi trước) thì chạy lại lô và trả ALREADY_EXISTS; lỗi khác hoặc quá 3 lần thì ném lại', async () => {
   const conflict = new Prisma.PrismaClientKnownRequestError('Trùng', { code: 'P2002', clientVersion: '6' });
-  db.invoice.create.mockRejectedValueOnce(conflict);
-  db.invoice.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 11 });
+  db.invoice.createManyAndReturn.mockRejectedValueOnce(conflict);
+  db.invoice.groupBy.mockResolvedValueOnce([]).mockResolvedValueOnce([{ contractId: 1, status: 'DRAFT', _max: { revision: 1 } }]);
   expect(await generateInvoices(1, request)).toMatchObject({
     created: 0, skipped: [{ room: { id: 101, name: 'P101' }, contractId: 1, code: 'ALREADY_EXISTS' }],
   });
-  expect(db.invoice.findFirst).toHaveBeenLastCalledWith(activeInvoice);
-  db.invoice.create.mockRejectedValueOnce(conflict);
-  db.invoice.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  db.invoice.createManyAndReturn.mockRejectedValue(conflict);
   await expect(generateInvoices(1, request)).rejects.toBe(conflict);
+  const broken = new Error('mất kết nối');
+  db.invoice.createManyAndReturn.mockReset().mockRejectedValue(broken);
+  db.$transaction.mockClear();
+  await expect(generateInvoices(1, request)).rejects.toBe(broken);
+  expect(db.$transaction).toHaveBeenCalledTimes(1);
+});
+
+it('tính lại theo chỉ số đọc trong transaction: chỉ số vừa sửa được dùng, chỉ số vừa bị xóa thành MISSING_READING', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(room(101), room(102)));
+  mockDraftBatch(db, (roomId) => roomId === 101 ? { ...reading, electricEnd: 330 } : null);
+  const result = await generateInvoices(1, request);
+  expect(result).toMatchObject({ created: 1, skipped: [{ code: 'MISSING_READING', room: { id: 102, name: 'P102' } }] });
+  const [draft] = createdDrafts();
+  expect(draft.totalAmount).toBeGreaterThan(3940000);
+  expect(db.invoiceItem.createMany.mock.calls[0][0].data.find(({ type }: { type: string }) => type === 'ELECTRICITY').description).toContain('330');
 });
 
 it('bỏ qua phòng có hai hợp đồng trong kỳ và hợp đồng không phủ đủ kỳ', async () => {
@@ -164,7 +184,7 @@ it.each([
     expect.objectContaining({ code, building: { id: 10, name: 'Nhà A' }, room: null, message: expect.stringContaining('Nhà A') }),
     expect.objectContaining({ code: 'MISSING_READING', room: { id: 103, name: 'P103' } }),
   ]);
-  expect(db.invoice.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ paymentCode: 'HD5-202610-1' }) }));
+  expect(createdDrafts()).toEqual([expect.objectContaining({ contractId: 5, paymentCode: expect.stringMatching(/^HD2610[2-9A-Z]{7}$/) })]);
 });
 
 it('lỗi tính tiền và dịch vụ sai tòa nhà chỉ bỏ qua phòng đó', async () => {
@@ -182,7 +202,10 @@ it('lỗi tính tiền và dịch vụ sai tòa nhà chỉ bỏ qua phòng đó'
 });
 
 describe('T06 · phát hành và thu tiền', () => {
-  const tenants = { tenants: [{ tenant: { userId: 7 } }, { tenant: { userId: 8 } }] };
+  const tenants = {
+    room: { id: 1, name: 'P101', building: { id: 10, name: 'Nhà A' } },
+    tenants: [{ tenant: { userId: 7 } }, { tenant: { userId: 8 } }],
+  };
   const draft = {
     id: 11, status: 'DRAFT', period: '2026-10', totalAmount: 3940000, paidAmount: 0,
     dueDate: new Date('2026-11-05T00:00:00+07:00'), contract: tenants,
@@ -225,8 +248,11 @@ describe('T06 · phát hành và thu tiền', () => {
       where: { id: 11, status: 'DRAFT', totalAmount: 3940000 },
       data: { issuedAt: expect.any(Date), status: 'UNPAID' },
     });
-    expect(notify).toHaveBeenCalledTimes(2);
-    expect(notify).toHaveBeenCalledWith(7, { title: 'Hóa đơn tháng 10/2026', body: expect.stringContaining('05/11/2026'), link: '/portal/invoices/11' });
+    expect(notified()).toHaveLength(2);
+    expect(notified()[0]).toEqual({ userId: 7, data: {
+      title: 'Hóa đơn tháng 10/2026', body: expect.stringContaining('05/11/2026'), link: '/portal/invoices/11', category: 'INVOICE_ISSUED',
+      metadata: { buildingId: 10, buildingName: 'Nhà A', roomId: 1, roomName: 'P101', period: '2026-10', invoiceId: 11 },
+    } });
 
     db.invoice.findFirst.mockResolvedValueOnce({ ...draft, totalAmount: 0 }).mockResolvedValueOnce(detail);
     await issueInvoice(1, 11);
@@ -236,7 +262,7 @@ describe('T06 · phát hành và thu tiền', () => {
   it('phát hành lẻ trả 400 khi không còn là nháp, lỗi thông báo không làm hỏng phát hành', async () => {
     db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'UNPAID' });
     await expect(issueInvoice(1, 11)).rejects.toMatchObject({ status: 400 });
-    vi.mocked(notify).mockRejectedValue(new Error('down'));
+    vi.mocked(notifyBatch).mockRejectedValue(new Error('down'));
     db.invoice.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(detail);
     await expect(issueInvoice(1, 11)).resolves.toMatchObject({ id: 11 });
     expect(db.invoice.updateMany).toHaveBeenCalledTimes(1);
@@ -244,13 +270,13 @@ describe('T06 · phát hành và thu tiền', () => {
 
   it('phát hành lô theo tòa nhà và kỳ, trả số lượng và id, báo cho từng hóa đơn', async () => {
     db.building.findFirst.mockResolvedValue({ id: 10 });
-    db.invoice.findMany.mockResolvedValue([draft, { ...draft, id: 12, totalAmount: 0, contract: { tenants: [] } }]);
+    db.invoice.findMany.mockResolvedValue([draft, { ...draft, id: 12, totalAmount: 0, contract: { ...tenants, tenants: [] } }]);
     expect(await issueBulkInvoices(1, { buildingId: 10, period: '2026-10' })).toEqual({ issued: 2, invoiceIds: [11, 12] });
     expect(db.invoice.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { period: '2026-10', status: 'DRAFT', contract: { room: { buildingId: 10, building: { ownerId: 1 } } } },
     }));
     expect(db.invoice.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'PAID' }) }));
-    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notified()).toHaveLength(2);
   });
 
   it('phát hành lô trả 404 khi tòa nhà không thuộc chủ nhà', async () => {
@@ -267,7 +293,7 @@ describe('T06 · phát hành và thu tiền', () => {
     expect(db.invoice.updateMany).toHaveBeenLastCalledWith({
       where: { id: 11, status: 'UNPAID', paidAmount: 0 }, data: { paidAmount: 1000000, status: 'PARTIAL' },
     });
-    expect(notify).toHaveBeenCalledWith(7, expect.objectContaining({ body: expect.stringContaining('Còn lại') }));
+    expect(notified()).toContainEqual({ userId: 7, data: expect.objectContaining({ category: 'PAYMENT_RECEIVED', body: expect.stringContaining('Còn lại') }) });
 
     db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'PARTIAL', paidAmount: 1000000 });
     await applyPayment({ invoiceId: 11, amount: 2940000, method: 'BANK_TRANSFER', ownerId: 1 });
@@ -315,7 +341,7 @@ describe('T06 · phát hành và thu tiền', () => {
     db.payment.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
     expect(await applyPayment({ invoiceId: 11, amount: 4000000, method: 'VIETQR', transactionRef: 'FT1' }))
       .toEqual({ duplicate: true, payment: existing });
-    expect(notify).not.toHaveBeenCalled();
+    expect(notifyBatch).not.toHaveBeenCalled();
 
     db.payment.findUnique.mockResolvedValueOnce({ ...existing, invoiceId: 99 });
     await expect(applyPayment({ invoiceId: 11, amount: 1, method: 'VIETQR', transactionRef: 'FT1' })).rejects.toMatchObject({ status: 409 });

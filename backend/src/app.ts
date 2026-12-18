@@ -9,7 +9,8 @@ export const app = express();
 
 app.use(helmet()); // thêm các header bảo mật cơ bản
 app.use(cors({ origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()) }));
-app.use(express.json({ limit: '10mb' }));
+// Giữ nguyên byte body để kiểm chữ ký HMAC của endpoint cron nội bộ.
+app.use(express.json({ limit: '10mb', verify: (req, _res, buf) => { (req as express.Request).rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 app.use('/api', api);

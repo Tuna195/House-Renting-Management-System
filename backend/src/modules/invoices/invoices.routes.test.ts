@@ -4,6 +4,7 @@ import { signToken } from '../../middlewares/auth';
 import { errorHandler } from '../../middlewares/error-handler';
 import { createTestRequest } from '../../../test-utils/http-request';
 import invoicesRoutes from './invoices.routes';
+import { mockDraftBatch } from '../../../test-utils/draft-batch-mock';
 
 vi.mock('../../config/env', () => ({
   env: { JWT_SECRET: 'invoice-route-local-test-secret', JWT_EXPIRES_IN: '1h' },
@@ -11,13 +12,22 @@ vi.mock('../../config/env', () => ({
 
 const db = vi.hoisted(() => ({
   building: { findFirst: vi.fn(), findMany: vi.fn() },
-  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
+  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), groupBy: vi.fn(), createManyAndReturn: vi.fn() },
+  invoiceItem: { createMany: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
-vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
+vi.mock('../notifications/notifications.service', () => ({ notifyBatch: vi.fn() }));
+vi.mock('./invoice-audit', async (original) => ({
+  ...await original<object>(), appendInvoiceAudit: (await import('../../../test-utils/integrity-mock')).integrityMocks.appendInvoiceAudit,
+}));
+vi.mock('./invoice-integrity', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return { ...await original<object>(), sealInvoices: integrityMocks.sealInvoices, verifyInvoiceIntegrity: integrityMocks.verifyInvoiceIntegrity };
+});
 
 const app = express();
 app.use(express.json());
@@ -106,8 +116,7 @@ it.each([
   { created: 0, status: 200 },
 ])('POST payload cũ { buildingId, period } trả $status nếu tạo được $created hóa đơn', async ({ created, status }) => {
   db.building.findMany.mockResolvedValue(buildingRow(created ? [readyRoom] : []));
-  db.invoice.create.mockResolvedValue({ id: 47 });
-  db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
+  mockDraftBatch(db);
   db.$transaction.mockImplementation((transaction) => transaction(db));
 
   const response = await generate(input);
