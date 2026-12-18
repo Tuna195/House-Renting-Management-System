@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { databaseIdSchema, httpIdSchema } from '../../validation/id.schema';
 
+const roomStatusSchema = z.enum(['VACANT', 'OCCUPIED', 'MAINTENANCE']);
+
 export const createRoomSchema = z.object({
   buildingId: databaseIdSchema,
   name: z.string().trim().min(1, 'Vui lòng nhập tên phòng'),
@@ -20,9 +22,24 @@ export const updateRoomSchema = createRoomSchema
 // Query phải đúng định dạng ID trước khi chuyển chuỗi sang number.
 export const listRoomsQuerySchema = z.object({
   buildingId: httpIdSchema.optional(),
-  status: z.enum(['VACANT', 'OCCUPIED', 'MAINTENANCE']).optional(),
+  status: roomStatusSchema.optional(),
 });
+
+/** Tầng trên query: "unset" = phòng chưa gán tầng; số 0 được phép (tầng trệt). */
+export const floorQuerySchema = z.union([z.literal('unset'), z.literal('0').transform(() => 0), httpIdSchema]);
+
+export const roomFloorsQuerySchema = z.object({ buildingId: httpIdSchema }).strict();
+
+// Ô tìm phòng: luôn bắt buộc tòa nhà; roomId giữ phòng đang chọn trong kết quả để hiện đúng nhãn khi tải lại trang.
+export const roomOptionsQuerySchema = z.object({
+  buildingId: httpIdSchema,
+  floor: floorQuerySchema.optional(),
+  status: roomStatusSchema.optional(),
+  q: z.string().trim().max(100).default(''),
+  roomId: httpIdSchema.optional(),
+}).strict();
 
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 export type ListRoomsQuery = z.infer<typeof listRoomsQuerySchema>;
+export type RoomOptionsQuery = z.infer<typeof roomOptionsQuerySchema>;

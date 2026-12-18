@@ -8,6 +8,7 @@ const portalInvoiceFields = {
   id: true,
   contractId: true,
   period: true,
+  revision: true,
   status: true,
   totalAmount: true,
   paidAmount: true,
@@ -41,7 +42,8 @@ function presentPortalInvoice<T extends PortalInvoiceWithContract>({ contract, .
 
 function portalInvoiceScope(userId: number) {
   return {
-    status: { not: 'DRAFT' as const },
+    // Chỉ hóa đơn đã phát hành: loại nháp và nháp bị hủy, vẫn giữ lịch sử hóa đơn phát hành rồi hủy.
+    issuedAt: { not: null },
     contract: {
       tenants: {
         some: {
@@ -166,7 +168,7 @@ export async function getPortalMe(userId: number) {
 }
 
 /**
- * Lấy danh sách hóa đơn của khách thuê (chỉ các hóa đơn thuộc hợp đồng mình tham gia và không phải DRAFT).
+ * Lấy danh sách hóa đơn của khách thuê (chỉ các hóa đơn thuộc hợp đồng mình tham gia và đã phát hành).
  * Mới nhất hiển thị trên đầu.
  */
 export async function listPortalInvoices(userId: number) {
@@ -184,7 +186,7 @@ export async function listPortalInvoices(userId: number) {
 
 /**
  * Lấy chi tiết 1 hóa đơn của khách thuê.
- * Dùng findFirst kèm điều kiện userId và status != DRAFT để trả 404 nếu không thuộc quyền xem (chống IDOR).
+ * Dùng findFirst kèm điều kiện userId và đã phát hành để trả 404 nếu không thuộc quyền xem (chống IDOR).
  */
 export async function getPortalInvoice(userId: number, invoiceId: number) {
   const invoice = await prisma.invoice.findFirst({
