@@ -45,15 +45,15 @@ export function parseMeterIndex(value: unknown): number | undefined {
 /** Một nguồn kiểm tra dùng cho lỗi tại ô, nút lưu và tính tiêu thụ. */
 export function getFieldError(values: ReadingDraft, field: ReadingField): string | undefined {
   const value = values[field];
-  if (value === undefined || value === '') return 'Bắt buộc nhập chỉ số';
-  if (typeof value === 'string' && !/^[0-9]+$/.test(value)) return 'Chỉ nhập chữ số từ 0 đến 9';
+  if (value === undefined || value === '') return 'Chưa nhập';
+  if (typeof value === 'string' && !/^[0-9]+$/.test(value)) return 'Chỉ nhập số';
   const number = Number(value);
   if (!Number.isInteger(number)) return 'Chỉ số phải là số nguyên';
   if (number < 0) return 'Chỉ số không được âm';
   if (number > MAX_METER_INDEX) return `Chỉ số không được vượt quá ${MAX_METER_INDEX}`;
   if (field.endsWith('End')) {
     const start = parseMeterIndex(field === 'electricEnd' ? values.electricStart : values.waterStart);
-    if (start !== undefined && number < start) return 'Chỉ số mới không được nhỏ hơn chỉ số cũ';
+    if (start !== undefined && number < start) return 'Nhỏ hơn đầu kỳ';
   }
   return undefined;
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { formatInvoiceDueDate } from '../features/invoices/invoiceDates';
+import { createPortal, flushSync } from 'react-dom';
+import { formatInvoiceDate } from '../features/invoices/invoiceDates';
 import type { InvoiceItemRow, InvoiceStatus } from '../types';
 import { formatPeriod, formatVND } from '../utils/format';
 import { INVOICE_STATUS } from '../utils/status';
@@ -72,7 +72,7 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
 
   const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
 
-  return (
+  return createPortal(
     <section className="invoice-print-only" aria-label="Phiếu báo tiền phòng">
       <div className="invoice-print-sheet">
         <header className="invoice-print-header">
@@ -96,7 +96,7 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
             <span>Người đại diện:</span> <strong>{invoice.primaryTenant?.fullName || '—'}</strong>
           </div>
           <div>
-            <span>Hạn đóng:</span> <strong>{formatInvoiceDueDate(invoice.dueDate)}</strong>
+            <span>Hạn đóng:</span> <strong>{formatInvoiceDate(invoice.dueDate)}</strong>
           </div>
           <div>
             <span>Trạng thái:</span> <strong>{INVOICE_STATUS[invoice.status].label}</strong>
@@ -147,26 +147,28 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
           </tfoot>
         </table>
 
-        <div className="invoice-print-payment">
-          <div className="invoice-print-payment-info">
-            <div className="invoice-print-payment-heading">Thông tin chuyển khoản / thanh toán</div>
-            <div>
-              Nội dung chuyển khoản: <strong className="invoice-print-code">{invoice.paymentCode}</strong>
+        {invoice.status !== 'CANCELLED' && invoice.status !== 'DRAFT' && (
+          <div className="invoice-print-payment">
+            <div className="invoice-print-payment-info">
+              <div className="invoice-print-payment-heading">Thông tin chuyển khoản / thanh toán</div>
+              <div>
+                Nội dung chuyển khoản: <strong className="invoice-print-code">{invoice.paymentCode}</strong>
+              </div>
+              <div>
+                Số tiền cần đóng:{' '}
+                <strong>{invoice.status === 'PAID' ? '0 ₫ (Đã thanh toán đủ)' : formatVND(remaining)}</strong>
+              </div>
+              <div>
+                Hạn thanh toán: <strong>{formatInvoiceDate(invoice.dueDate)}</strong>
+              </div>
+              {invoice.note && <div>Ghi chú: {invoice.note}</div>}
             </div>
-            <div>
-              Số tiền cần đóng:{' '}
-              <strong>{invoice.status === 'PAID' ? '0 ₫ (Đã thanh toán đủ)' : formatVND(remaining)}</strong>
+            <div className="invoice-print-qr-placeholder" aria-label="Khung mã QR thanh toán">
+              <span>VietQR</span>
+              <small>(Tuần 8)</small>
             </div>
-            <div>
-              Hạn thanh toán: <strong>{formatInvoiceDueDate(invoice.dueDate)}</strong>
-            </div>
-            {invoice.note && <div>Ghi chú: {invoice.note}</div>}
           </div>
-          <div className="invoice-print-qr-placeholder" aria-label="Khung mã QR thanh toán">
-            <span>VietQR</span>
-            <small>(Tuần 8)</small>
-          </div>
-        </div>
+        )}
 
         <footer className="invoice-print-signatures">
           <div>
@@ -179,6 +181,7 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
           </div>
         </footer>
       </div>
-    </section>
+    </section>,
+    document.body,
   );
 }

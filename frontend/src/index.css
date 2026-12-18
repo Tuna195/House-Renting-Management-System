@@ -173,6 +173,18 @@ body {
   min-width: 0;
 }
 
+/* Ô số liệu của Tổng quan có thêm dòng mô tả (thanh lấp đầy, số hóa đơn quá hạn) dưới con số. */
+.stat-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stat-card-footer {
+  display: block;
+  margin-top: 4px;
+  color: var(--ant-color-text-description, rgba(0, 0, 0, 0.65));
+}
+
 .dashboard-guides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
@@ -285,6 +297,11 @@ body {
   gap: 4px;
 }
 
+.field-row > .field-row-wide {
+  flex: 2 1 280px;
+  max-width: none;
+}
+
 .field-row label {
   font-weight: 600;
 }
@@ -305,6 +322,44 @@ body {
   gap: 8px;
 }
 
+.reading-list,
+.reading-mobile-details {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.reading-filters.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 12px;
+}
+
+.reading-filters.field-row > div {
+  max-width: none;
+}
+
+/* Màn hẹp: tòa nhà, tháng, tìm phòng mỗi ô một hàng để tên tòa nhà không bị cắt. */
+.reading-filters.field-row > div:nth-child(-n + 3) {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 768px) {
+  .reading-filters.field-row > div:nth-child(-n + 3) {
+    grid-column: auto;
+  }
+
+  .reading-filters.field-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .reading-filters.field-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
 .reading-field-label {
   display: block;
   margin-block-end: 4px;
@@ -316,8 +371,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.reading-input.ant-input[disabled] {
-  color: #595959;
+.reading-locked-value {
+  padding: 4px 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-mobile-details .reading-locked-value {
+  text-align: left;
+}
+
+.reading-actions .ant-btn-link {
+  padding-inline: 0;
+}
+
+/* Trên điện thoại thanh dính đáy che ô đang nhập khi bàn phím mở. */
+@media (max-width: 575px) {
+  .reading-list > .reading-actions {
+    position: static;
+  }
 }
 
 .reading-field-error {
@@ -334,11 +406,15 @@ body {
   align-items: flex-start;
   gap: 4px;
   padding-top: 4px;
+  white-space: nowrap;
 }
 
 .reading-consumption {
   padding-top: 4px;
   font-variant-numeric: tabular-nums;
+}
+
+.reading-consumption strong {
   white-space: nowrap;
 }
 
@@ -346,29 +422,304 @@ body {
   vertical-align: top;
 }
 
-.reading-table .ant-table-thead > tr:first-child > th.reading-group--electric {
-  background: #fffbe6;
-  text-align: center;
-}
-
-.reading-table .ant-table-thead > tr:first-child > th.reading-group--water {
-  background: #e6f4ff;
-  text-align: center;
-}
-
-.reading-table .ant-table-cell.reading-group-start {
-  border-inline-start: 2px solid #d9d9d9;
-}
-
 .reading-table .reading-row--locked > td {
-  background: #fafafa;
+  background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
 }
 
+/* Giữ nút lưu trong tầm tay khi danh sách dài hơn màn hình (không áp dụng trên điện thoại, xem media query bên dưới). */
 .reading-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+  padding-block: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  background: var(--ant-color-bg-container, #fff);
+}
+
+/* A disabled button gets no mouse events, so its wrapper takes the hover that opens the Tooltip. */
+.disabled-tooltip-target {
+  display: inline-block;
+}
+
+.disabled-tooltip-target:has(> .ant-btn:disabled) {
+  cursor: not-allowed;
+}
+
+.disabled-tooltip-target > .ant-btn:disabled {
+  pointer-events: none;
+}
+
+/* Chữ Tag màu mặc định của antd (sắc độ 7) chỉ đạt ~3:1 trên nền nhạt; dùng sắc độ 8 để đạt WCAG AA 4.5:1.
+   Ghi đè biến màu thay vì `color` vì selector của antd có độ ưu tiên cao hơn. */
+.ant-tag.ant-tag-green {
+  --ant-green-7: #237804;
+}
+
+.ant-tag.ant-tag-orange {
+  --ant-orange-7: #ad4e00;
+}
+
+.ant-tag.ant-tag-gold {
+  --ant-gold-7: #ad6800;
+}
+
+/* Digits share one width so money columns line up. */
+.money-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  border-radius: var(--ant-border-radius-lg, 8px);
+  background: var(--ant-color-fill-alter, #fafafa);
+}
+
+/* *-text-active shades keep >= 3:1 contrast for the large Statistic digits on the tinted panel. */
+.invoice-summary-due .ant-statistic-content {
+  color: var(--ant-color-error-text-active, #d9363e);
+}
+
+.invoice-summary-settled .ant-statistic-content {
+  color: var(--ant-color-success-text-active, #389e0d);
+}
+
+.draft-item-new {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px 12px;
+  border: 1px dashed var(--ant-color-border, #d9d9d9);
+  border-radius: var(--ant-border-radius, 8px);
+}
+
+/* Google Material 3-inspired tonal summary surfaces for invoice preflight & results. */
+.preflight-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  transition: opacity 0.2s ease;
+}
+
+.preflight-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  border-radius: var(--ant-border-radius-lg, 8px);
+}
+
+.preflight-list > li + li {
+  border-top: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+
+.preflight-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 4px 12px 4px 4px;
+}
+
+.preflight-row > .ant-btn {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  text-align: start;
+}
+
+.preflight-row > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.preflight-row-body {
+  padding: 0 12px 12px;
+}
+
+/* Period-first invoice list toolbar, status tabs, and search bar. */
+.invoice-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.invoice-period-control,
+.invoice-building-control {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.invoice-period-control label,
+.invoice-building-control label {
+  font-weight: 600;
+}
+
+.invoice-period-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.invoice-period-stepper .ant-picker {
+  width: 136px;
+}
+
+.invoice-building-control {
+  flex: 1 1 200px;
+  max-width: 280px;
+}
+
+.invoice-building-control .ant-select {
+  width: 100%;
+}
+
+.invoice-floor-control {
+  flex: 0 1 160px;
+}
+
+.invoice-list-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.invoice-status-tabs.ant-tabs {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.invoice-status-tabs.ant-tabs > .ant-tabs-nav {
+  margin-bottom: 0;
+}
+
+.invoice-status-select {
+  flex: 1 1 155px;
+}
+
+.invoice-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.invoice-search-input {
+  flex: 0 1 240px;
+  min-width: 180px;
+}
+
+.invoice-cell-identity {
+  overflow-wrap: anywhere;
+}
+
+.invoice-list-row {
+  cursor: pointer;
+}
+
+.invoice-list-row .invoice-room-trigger {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0;
+  text-align: start;
+  white-space: normal;
+}
+
+/* Bảng danh sách (Hóa đơn, Hợp đồng): nền xen kẽ nhẹ, đường kẻ rõ, hover và focus dễ thấy. */
+.data-table .ant-table-tbody > tr.ant-table-row > td {
+  border-bottom-color: var(--ant-color-border, #d9d9d9);
+  vertical-align: top;
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:nth-child(even of .ant-table-row) > td {
+  background: var(--ant-color-fill-quaternary, #fafafa);
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:hover > td,
+.data-table .ant-table-tbody > tr.ant-table-row:focus-within > td {
+  background: var(--ant-color-primary-bg, #e6f4ff);
+}
+
+.data-table .ant-table-tbody > tr.ant-table-row:focus-within > td:first-child {
+  box-shadow: inset 3px 0 0 var(--ant-color-primary, #1677ff);
+}
+
+/* antd ẩn chọn số dòng dưới 576px; danh sách vẫn cần đổi 5 ↔ 10 trên điện thoại. */
+.data-table .ant-pagination .ant-pagination-options {
+  display: inline-flex;
+}
+
+.table-room-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.invoice-cell-note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ant-color-text-secondary, #525b68);
+}
+
+.invoice-list-page .invoice-summary {
+  margin-bottom: 0;
+}
+
+@media (max-width: 575px) {
+  .invoice-list-page .page-heading > div:first-child {
+    flex: 1;
+  }
+
+  .invoice-list-page > .ant-card > .ant-card-body,
+  .invoice-list-page > .ant-card > .ant-card-head {
+    padding-inline: 14px;
+  }
+
+  .invoice-list-page .invoice-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .invoice-list-page .invoice-summary .ant-statistic-content {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  /* 18px is no longer "large text", so the figures need 4.5:1. */
+  .invoice-list-page .invoice-summary-due .ant-statistic-content {
+    color: #cf1322;
+  }
+
+  .invoice-list-page .invoice-summary-settled .ant-statistic-content {
+    color: #237804;
+  }
+
+  .invoice-building-control,
+  .invoice-search-input {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .invoice-period-stepper .ant-btn,
+  .invoice-list-header .ant-btn {
+    min-height: 40px;
+  }
 }
 
 @media (max-width: 575px) {
@@ -379,7 +730,8 @@ body {
   .app-mobile-nav .ant-btn,
   .page-action-link,
   .page-heading-actions .ant-btn,
-  .reading-actions .ant-btn {
+  .reading-actions .ant-btn,
+  [role='toolbar'] .ant-btn {
     min-height: 40px;
   }
 
@@ -600,6 +952,7 @@ body {
   .ant-layout-header,
   .ant-drawer,
   .ant-modal-root,
+  body:has(> .invoice-print-only) > #root,
   .no-print {
     display: none !important;
   }
@@ -607,4 +960,14 @@ body {
   .invoice-print-only {
     display: block !important;
   }
+}
+
+/* Ẩn khỏi màn hình nhưng trình đọc màn hình vẫn đọc (tiêu đề cột thao tác). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

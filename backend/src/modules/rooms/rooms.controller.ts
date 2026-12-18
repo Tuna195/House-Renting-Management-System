@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { currentUser } from '../../middlewares/auth';
 import { parseId } from '../../utils/app-error';
-import { listRoomsQuerySchema } from './rooms.schema';
+import { listRoomsQuerySchema, roomFloorsQuerySchema, roomOptionsQuerySchema } from './rooms.schema';
 import { validationError } from '../../utils/api-errors';
 import * as service from './rooms.service';
 
@@ -12,6 +12,18 @@ export async function list(req: Request, res: Response) {
     throw validationError(query.error.issues, 'Tham số lọc không hợp lệ');
   }
   res.json(await service.listRooms(currentUser(req).id, query.data));
+}
+
+export async function floors(req: Request, res: Response) {
+  const query = roomFloorsQuerySchema.safeParse(req.query);
+  if (!query.success) throw validationError(query.error.issues, 'Tham số lọc không hợp lệ');
+  res.json(await service.listRoomFloors(currentUser(req).id, query.data.buildingId));
+}
+
+export async function options(req: Request, res: Response) {
+  const query = roomOptionsQuerySchema.safeParse(req.query);
+  if (!query.success) throw validationError(query.error.issues, 'Tham số lọc không hợp lệ');
+  res.json(await service.listRoomOptions(currentUser(req).id, query.data));
 }
 
 export async function getOne(req: Request, res: Response) {

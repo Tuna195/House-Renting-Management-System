@@ -1,13 +1,20 @@
-import type { Contract, ContractDetail, ContractInput, ContractStatus, ContractUpdateInput } from '../types';
+import type { Contract, ContractDetail, ContractListResult, ContractInput, ContractStatus, ContractUpdateInput } from '../types';
 import { api } from './client';
 
-interface ContractListParams {
+export interface ContractListParams {
   status?: ContractStatus;
   buildingId?: number;
+  floor?: number | 'unset';
+  roomId?: number;
+  q?: string;
+  expiringWithinDays?: number;
+  page?: number;
+  pageSize?: number;
 }
 
 export const contractsApi = {
-  list: (params: ContractListParams = {}) => api.get<Contract[]>('/contracts', { params }).then((r) => r.data),
+  list: (params: ContractListParams = {}, signal?: AbortSignal) =>
+    api.get<ContractListResult>('/contracts', { params, signal }).then((r) => r.data),
   get: (id: number) => api.get<ContractDetail>(`/contracts/${id}`).then((r) => r.data),
   create: (data: ContractInput) => api.post<Contract>('/contracts', data).then((r) => r.data),
   update: (id: number, data: ContractUpdateInput) => api.patch<Contract>(`/contracts/${id}`, data).then((r) => r.data),
