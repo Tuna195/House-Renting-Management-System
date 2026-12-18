@@ -173,6 +173,18 @@ body {
   min-width: 0;
 }
 
+/* Ô số liệu của Tổng quan có thêm dòng mô tả (thanh lấp đầy, số hóa đơn quá hạn) dưới con số. */
+.stat-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stat-card-footer {
+  display: block;
+  margin-top: 4px;
+  color: var(--ant-color-text-description, rgba(0, 0, 0, 0.65));
+}
+
 .dashboard-guides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
