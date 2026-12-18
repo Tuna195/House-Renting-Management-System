@@ -1,4 +1,4 @@
-import { ArrowLeftOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Descriptions, Flex, Modal, Skeleton, Statistic, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -7,6 +7,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { invoicesApi } from '../../api/invoices';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
+import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import { PageHeading } from '../../components/PageHeading';
 import type { InvoiceDetail } from '../../types';
@@ -71,6 +72,7 @@ export function InvoiceDetail({ id, overlay }: {
   const invoiceId = Number(id);
   const validId = /^[1-9]\d{0,9}$/.test(id) && invoiceId <= 2_147_483_647;
   const [dialog, setDialog] = useState<'draft' | 'payment' | null>(null);
+  const { printing, handlePrint } = useInvoicePrint();
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['invoices', 'detail', invoiceId],
     queryFn: () => invoicesApi.get(invoiceId),
@@ -146,6 +148,7 @@ export function InvoiceDetail({ id, overlay }: {
       {isError && <Alert type="error" title={getErrorMessage(error)} />}
       {data && (
         <>
+          <Button icon={<PrinterOutlined />} onClick={handlePrint}>In / Lưu PDF</Button>
           <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="Tòa nhà">{data.building.name}</Descriptions.Item>
             <Descriptions.Item label="Phòng">{data.room.name}</Descriptions.Item>
@@ -210,6 +213,7 @@ export function InvoiceDetail({ id, overlay }: {
         <InvoicePaymentModal open={dialog === 'payment'} remaining={remaining} submitting={recordPayment.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => recordPayment.mutate(input)} />
       )}
+      {data && <InvoicePrintView invoice={data} printing={printing} />}
     </>
   );
 }

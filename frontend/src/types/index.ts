@@ -252,7 +252,8 @@ export interface InvoiceSummary {
   primaryTenant: { id: number; fullName: string } | null;
 }
 
-export interface InvoiceDetail extends InvoiceSummary {
+export interface InvoiceDetail extends Omit<InvoiceSummary, 'building'> {
+  building: { id: number; name: string; address?: string };
   issuedAt: string | null;
   paymentCode: string;
   note: string | null;
@@ -487,6 +488,7 @@ export interface PortalInvoiceSummary {
 }
 
 export interface PortalInvoiceDetail extends PortalInvoiceSummary {
+  primaryTenant?: { id: number; fullName: string } | null;
   note: string | null;
   items: InvoiceItemRow[];
   payments: {
@@ -496,4 +498,39 @@ export interface PortalInvoiceDetail extends PortalInvoiceSummary {
     paidAt: string;
     note: string | null;
   }[];
+}
+
+// -----------------------------------------------------------------------------
+// TV1 — DASHBOARD (GET /dashboard/summary)
+// -----------------------------------------------------------------------------
+
+export interface DashboardOverdueInvoice {
+  id: number;
+  period: string;
+  status: InvoiceStatus;
+  totalAmount: number;
+  paidAmount: number;
+  remaining: number; // còn phải thu = totalAmount − paidAmount
+  dueDate: string;
+  room: Pick<Room, 'id' | 'name'> & { building: Pick<Building, 'id' | 'name'> };
+  primaryTenant: Pick<Tenant, 'fullName' | 'phone'> | null;
+}
+
+export interface DashboardMaintenance {
+  id: number;
+  title: string;
+  status: MaintenanceStatus;
+  createdAt: string;
+  room: Pick<Room, 'id' | 'name'> & { building: Pick<Building, 'name'> };
+}
+
+export interface DashboardSummary {
+  rooms: Record<RoomStatus, number> & { total: number; occupancyRate: number }; // occupancyRate: % (0–100)
+  collectedThisMonth: number;
+  outstanding: number;
+  overdueCount: number;
+  openMaintenanceCount: number;
+  expiringContractsCount: number;
+  overdueInvoices: DashboardOverdueInvoice[]; // tối đa 5, quá hạn lâu nhất lên đầu
+  recentMaintenance: DashboardMaintenance[]; // tối đa 5 sự cố chưa xử lý xong, mới nhất lên đầu
 }
