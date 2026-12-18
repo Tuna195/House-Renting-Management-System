@@ -1,6 +1,6 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Grid, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Empty, Grid, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import dayjs from 'dayjs';
@@ -12,15 +12,11 @@ import { PageHeading } from '../../components/PageHeading';
 import { FloorSelect, floorLabel, parseFloor, RoomSelect } from '../../components/RoomPickers';
 import type { ContractInput, ContractListRow, ContractStatus } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
+import { CONTRACT_STATUS, CONTRACT_STATUS_OPTIONS } from '../../utils/status';
 import { ContractFormModal } from './ContractFormModal';
 
 const QUERY_KEY = ['contracts'];
 
-const CONTRACT_STATUS: Record<ContractStatus, { label: string; color: string }> = {
-  ACTIVE: { label: 'Đang hiệu lực', color: 'green' },
-  ENDED: { label: 'Đã kết thúc', color: 'default' },
-  CANCELLED: { label: 'Đã hủy', color: 'red' },
-};
 
 const PAGE_SIZES = [5, 10];
 
@@ -210,7 +206,7 @@ export default function ContractsPage() {
               <label htmlFor="contract-status">Trạng thái</label>
               <Select id="contract-status" aria-label="Trạng thái" allowClear placeholder="Mọi trạng thái" value={status}
                 onChange={(value?: ContractStatus) => changeFilters({ status: value })}
-                options={Object.entries(CONTRACT_STATUS).map(([value, option]) => ({ value, label: option.label }))} />
+                options={CONTRACT_STATUS_OPTIONS} />
             </div>
             <div className="invoice-building-control">
               <label htmlFor="contract-search">Khách thuê</label>
@@ -237,7 +233,11 @@ export default function ContractsPage() {
           )}
           <Table rowKey="id" size="small" tableLayout="fixed" className="data-table" columns={columns} dataSource={rows}
             loading={isFetching}
-            locale={{ emptyText: buildingId || status || q ? 'Không có hợp đồng phù hợp.' : 'Chưa có hợp đồng.' }}
+            locale={{ emptyText: (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={buildingId || status || q
+                ? 'Không tìm thấy hợp đồng nào khớp với bộ lọc'
+                : 'Chưa có hợp đồng nào. Bấm Thêm hợp đồng để xếp khách vào phòng.'} />
+            ) }}
             pagination={{
               current: page, pageSize, total: data?.total ?? 0,
               pageSizeOptions: PAGE_SIZES, showSizeChanger: true, hideOnSinglePage: (data?.total ?? 0) <= PAGE_SIZES[0],
