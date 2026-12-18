@@ -159,6 +159,29 @@ export interface Contract {
   services?: ContractService[];
 }
 
+/** Một dòng của GET /contracts (đã phân trang ở server). */
+export interface ContractListRow {
+  id: number;
+  roomId: number;
+  status: ContractStatus;
+  startDate: string;
+  endDate: string | null;
+  rentPrice: number;
+  roomName: string;
+  floor: number | null;
+  buildingId: number;
+  buildingName: string;
+  tenantName: string | null;
+  tenantPhone: string | null;
+}
+
+export interface ContractListResult {
+  rows: ContractListRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface ContractDetail extends Contract {
   room: NonNullable<Contract['room']> & Pick<Room, 'buildingId' | 'maxOccupants'>;
 }
@@ -218,6 +241,8 @@ export interface InvoiceSummary {
   id: number;
   contractId: number;
   period: string;
+  /** Phiên bản trong kỳ: tăng khi hủy rồi tạo lại hóa đơn. */
+  revision: number;
   status: InvoiceStatus;
   totalAmount: number;
   paidAmount: number;
@@ -241,6 +266,30 @@ export interface InvoiceDetail extends InvoiceSummary {
   }[];
 }
 
+export interface InvoiceListRow {
+  id: number;
+  paymentCode: string;
+  createdAt: string;
+  status: InvoiceStatus;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  settledAt: string | null;
+  roomName: string;
+  tenantName: string | null;
+}
+
+export interface InvoiceListResult {
+  rows: InvoiceListRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: {
+    draft: number; due: number; paid: number; cancelled: number;
+    invoiced: number; collected: number; remaining: number;
+  };
+}
+
 export type InvoiceItemInput = Omit<InvoiceItemRow, 'id'>;
 
 export interface UpdateDraftInvoiceInput {
@@ -256,23 +305,48 @@ export interface RecordPaymentInput {
   note?: string;
 }
 
-export interface InvoiceIssueBulkResult {
+export interface InvoiceIssueProgress {
+  total: number;
   issued: number;
-  invoiceIds: number[];
+  done: boolean;
 }
 
-interface InvoiceContractReference {
-  roomId: number;
-  roomName: string;
-  contractId: number;
+export type InvoiceGenerationInput =
+  | { scope: 'ROOM'; roomId: number; period: string }
+  | { scope: 'ROOMS'; roomIds: number[]; period: string }
+  | { scope: 'BUILDING'; buildingId: number; period: string }
+  | { scope: 'ALL_BUILDINGS'; period: string };
+
+export type InvoiceIssueCode =
+  | 'INVALID_ELECTRICITY_TIERS' | 'WATER_NOT_PER_M3' | 'INVALID_DUE_DAY'
+  | 'NO_CONTRACT' | 'MULTIPLE_CONTRACTS' | 'PARTIAL_PERIOD'
+  | 'MISSING_READING' | 'ALREADY_EXISTS' | 'INVALID_SERVICE' | 'CALCULATION_ERROR';
+
+interface NamedRef {
+  id: number;
+  name: string;
 }
 
-export type InvoiceSkipReason = 'ALREADY_EXISTS' | 'MULTIPLE_CONTRACTS' | 'PARTIAL_PERIOD';
+/** Phòng (hoặc cả tòa nhà khi room = null) chưa đủ điều kiện tạo hóa đơn. */
+export interface InvoiceIssue {
+  code: InvoiceIssueCode;
+  message: string;
+  building: NamedRef;
+  room: NamedRef | null;
+  contractId: number | null;
+}
 
-export interface InvoiceGenerationResult {
-  created: number;
-  skipped: (InvoiceContractReference & { reason: InvoiceSkipReason })[];
-  missingReadings: InvoiceContractReference[];
+export interface InvoicePreflightResult {
+  period: string;
+  eligible: { building: NamedRef; room: NamedRef; contractId: number; totalAmount: number }[];
+  issues: InvoiceIssue[];
+}
+
+export type InvoiceIssueCounts = Partial<Record<InvoiceIssueCode, number>>;
+export interface InvoicePreviewSummary {
+  readyCount: number;
+  totalAmount: number;
+  issueCounts: InvoiceIssueCounts;
 }
 
 export interface MaintenanceRequest {
@@ -400,6 +474,8 @@ export interface PortalInvoiceSummary {
   id: number;
   contractId: number;
   period: string;
+  /** Phiên bản trong kỳ: tăng khi hủy rồi tạo lại hóa đơn. */
+  revision: number;
   status: InvoiceStatus;
   totalAmount: number;
   paidAmount: number;

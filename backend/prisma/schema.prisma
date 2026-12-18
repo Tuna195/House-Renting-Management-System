@@ -67,6 +67,7 @@ model Building {
   rooms    Room[]
   services Service[]
   electricityTiers BuildingElectricityTier[]
+  invoiceIssueRuns InvoiceIssueRun[]
 }
 
 model BuildingElectricityTier {
@@ -168,6 +169,8 @@ model Contract {
   tenants  ContractTenant[]
   services ContractService[]
   invoices Invoice[]
+
+  @@index([roomId])
 }
 
 // Bảng nối nhiều-nhiều: 1 hợp đồng có nhiều người ở, 1 người là đại diện
@@ -228,6 +231,7 @@ model Invoice {
   id          Int           @id @default(autoincrement())
   contractId  Int
   period      String // "YYYY-MM"
+  revision    Int           @default(1) // Phiên bản trong cùng kỳ: hủy rồi tạo lại thì tăng 1
   status      InvoiceStatus @default(DRAFT)
   totalAmount Int           @default(0)
   paidAmount  Int           @default(0)
@@ -242,7 +246,26 @@ model Invoice {
   items    InvoiceItem[]
   payments Payment[]
 
-  @@unique([contractId, period])
+  // Ngoài ra migration invoice_versioning có partial unique index "Invoice_one_active_per_period_key"
+  // (contractId, period) WHERE status <> 'CANCELLED': mỗi kỳ chỉ một hóa đơn chưa hủy. Prisma 6 không khai báo được, đừng xóa.
+  @@unique([contractId, period, revision])
+  @@index([period, contractId])
+}
+
+model InvoiceIssueRun {
+  id         String   @id @db.Uuid
+  buildingId Int
+  period     String
+  throughId Int
+  afterId    Int      @default(0)
+  total      Int
+  issued     Int      @default(0)
+  done       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  building Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  @@index([buildingId])
 }
 
 enum InvoiceItemType {
@@ -283,6 +306,8 @@ model Payment {
   note           String?
 
   invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([invoiceId, paidAt, id])
 }
 
 // ----------------------------------------------------------------------------- Sự cố, thông báo, push
