@@ -184,3 +184,13 @@ it('sửa nháp: thêm giảm trừ, tổng dự kiến cập nhật, chặn t�
     note: null,
   }));
 });
+
+it('không yêu cầu chuyển khoản trên bản in hóa đơn đã hủy', async () => {
+  vi.stubGlobal('print', vi.fn());
+  renderPage({ ...p101, status: 'CANCELLED' });
+  fireEvent.click(await screen.findByRole('button', { name: /In .*Lưu PDF/ }));
+  const sheet = screen.getByRole('region', { name: 'Phiếu báo tiền phòng' });
+  expect(sheet.parentElement).toBe(document.body);
+  expect(sheet.textContent).not.toContain('Nội dung chuyển khoản');
+  expect(window.print).toHaveBeenCalledOnce();
+});

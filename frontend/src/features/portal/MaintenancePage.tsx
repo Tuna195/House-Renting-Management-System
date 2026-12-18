@@ -190,7 +190,6 @@ export default function MaintenancePage() {
           value={filterStatus}
           onChange={(val) => setFilterStatus(val as string)}
           size={isMobile ? 'middle' : 'large'}
-          block={isMobile}
           options={[
             { label: `Tất cả (${stats.all})`, value: 'ALL' },
             { label: `Chờ duyệt (${stats.open})`, value: 'OPEN' },

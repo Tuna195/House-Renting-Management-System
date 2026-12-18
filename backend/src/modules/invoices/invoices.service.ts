@@ -24,7 +24,7 @@ const invoiceFields = {
 function invoiceContractFields(ownerId: number) {
   return {
     select: {
-      room: { select: { id: true, name: true, building: { select: { id: true, name: true } } } },
+      room: { select: { id: true, name: true, building: { select: { id: true, name: true, address: true } } } },
       tenants: {
         where: { isPrimary: true, tenant: { ownerId } },
         select: { tenant: { select: { id: true, fullName: true } } },
