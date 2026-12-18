@@ -18,6 +18,7 @@ vi.mock('../api/portal', () => ({ portalApi: { getInvoice: vi.fn() } }));
 const moneyText = (amount: number) => formatVND(amount).replace(/\s/g, ' ');
 
 const sampleLandlordInvoice: InvoiceDetail = {
+  revision: 1,
   id: 15,
   contractId: 71,
   period: '2026-11',

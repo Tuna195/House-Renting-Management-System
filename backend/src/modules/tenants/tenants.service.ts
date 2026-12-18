@@ -81,15 +81,24 @@ export async function deleteTenant(ownerId: number, id: number) {
 }
 
 export async function createTenantAccount(ownerId: number, tenantId: number, input: RegisterInput) {
+  const tenantState = { where: { id: tenantId, ownerId }, select: { id: true, userId: true } } as const;
+  // Kiểm tra quyền sở hữu trước mọi truy vấn khác, tránh lộ thông tin khách thuê của chủ nhà khác.
+  const tenant = await prisma.tenant.findFirst(tenantState);
+  if (!tenant) throw notFound('người thuê');
+  if (tenant.userId !== null) throw new AppError(409, 'Người thuê đã có tài khoản');
+
   const existing = await prisma.user.findUnique({ where: { email: input.email } });
   if (existing) throw new AppError(409, 'Email đã được sử dụng');
 
-  // 1. Hash mật khẩu
+  // Hash ngoài transaction để không giữ kết nối DB trong lúc bcrypt chạy.
   const hashedPassword = await bcrypt.hash(input.password, 10);
 
-  // 2. Sử dụng Transaction để tạo User và gán vào Tenant
   const result = await prisma.$transaction(async (tx) => {
-    // Tạo User mới với role TENANT
+    // Kiểm tra lại trong transaction: có thể request khác vừa tạo tài khoản cho khách này.
+    const current = await tx.tenant.findFirst(tenantState);
+    if (!current) throw notFound('người thuê');
+    if (current.userId !== null) throw new AppError(409, 'Người thuê đã có tài khoản');
+
     const newUser = await tx.user.create({
       data: {
         email: input.email,
@@ -100,12 +109,14 @@ export async function createTenantAccount(ownerId: number, tenantId: number, inp
       },
     });
 
-    // Cập nhật tenant.userId
-    const updatedTenant = await tx.tenant.update({
-      where: { id: tenantId },
+    // Compare-and-set: chỉ gán khi vẫn chưa có tài khoản; thua thì ném lỗi để rollback User vừa tạo.
+    const linked = await tx.tenant.updateMany({
+      where: { id: tenantId, ownerId, userId: null },
       data: { userId: newUser.id },
     });
+    if (linked.count !== 1) throw new AppError(409, 'Người thuê đã có tài khoản');
 
+    const updatedTenant = await tx.tenant.findFirst({ where: { id: tenantId, ownerId } });
     return { user: newUser, tenant: updatedTenant };
   });
 
