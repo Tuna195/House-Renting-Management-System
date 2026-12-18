@@ -18,7 +18,7 @@ import { dashboardApi } from '../api/dashboard';
 import { InvoiceStatusTag } from '../components/InvoiceStatusTag';
 import { PageHeading } from '../components/PageHeading';
 import { useAuth } from '../features/auth/AuthContext';
-import { formatInvoiceDueDate } from '../features/invoices/invoiceDates';
+import { formatInvoiceDate } from '../features/invoices/invoiceDates';
 import { formatDate, formatPeriod, formatVND } from '../utils/format';
 import { maintenanceStatusMap } from '../utils/status';
 
@@ -241,7 +241,7 @@ export default function DashboardPage() {
                         {inv.room.building.name}
                         {inv.primaryTenant && ` · ${inv.primaryTenant.fullName} (${inv.primaryTenant.phone})`}
                         <br />
-                        Hạn đóng: {formatInvoiceDueDate(inv.dueDate)}
+                        Hạn đóng: {formatInvoiceDate(inv.dueDate)}
                       </>
                     }
                   />
