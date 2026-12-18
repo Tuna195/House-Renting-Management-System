@@ -8,7 +8,7 @@ import { contractsApi } from '../../api/contracts';
 import { ContractFormModal } from './ContractFormModal';
 import type { ContractUpdateInput } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
-import { SERVICE_UNIT } from '../../utils/status';
+import { CONTRACT_STATUS, SERVICE_UNIT } from '../../utils/status';
 
 export default function ContractDetailPage() {
   const id = Number(useParams().id);
@@ -54,7 +54,7 @@ export default function ContractDetailPage() {
 
   const tenants = contract.tenants ?? [];
   const services = contract.services ?? [];
-  const statusLabel = { ACTIVE: 'Đang hiệu lực', ENDED: 'Đã kết thúc', CANCELLED: 'Đã hủy' }[contract.status];
+  const statusDisplay = CONTRACT_STATUS[contract.status];
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -67,7 +67,7 @@ export default function ContractDetailPage() {
       >
         <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
           <Descriptions.Item label="Tòa nhà">{contract.room?.building?.name ?? '—'}</Descriptions.Item>
-          <Descriptions.Item label="Trạng thái"><Tag color="green">{statusLabel}</Tag></Descriptions.Item>
+          <Descriptions.Item label="Trạng thái"><Tag color={statusDisplay.color}>{statusDisplay.label}</Tag></Descriptions.Item>
           <Descriptions.Item label="Ngày bắt đầu">{formatDate(contract.startDate)}</Descriptions.Item>
           <Descriptions.Item label="Ngày kết thúc">{contract.endDate ? formatDate(contract.endDate) : 'Không thời hạn'}</Descriptions.Item>
           <Descriptions.Item label="Giá thuê">{formatVND(contract.rentPrice)}</Descriptions.Item>
@@ -83,12 +83,16 @@ export default function ContractDetailPage() {
             </Space>
           </Descriptions.Item>
           <Descriptions.Item label="Dịch vụ" span={2}>
-            {services.length ? services.map(({ serviceId, service, quantity }) => service && (
-              <Tag key={serviceId}>
-                {service.name}: {formatVND(service.price)}{SERVICE_UNIT[service.unit].suffix}
-                {service.unit === 'PER_QUANTITY' && ` × ${quantity}`}
-              </Tag>
-            )) : 'Không có dịch vụ'}
+            {services.length ? (
+              <Space size={[4, 6]} wrap>
+                {services.map(({ serviceId, service, quantity }) => service && (
+                  <Tag key={serviceId} style={{ marginInlineEnd: 0 }}>
+                    {service.name}: {formatVND(service.price)}{SERVICE_UNIT[service.unit].suffix}
+                    {service.unit === 'PER_QUANTITY' && ` × ${quantity}`}
+                  </Tag>
+                ))}
+              </Space>
+            ) : 'Không có dịch vụ'}
           </Descriptions.Item>
         </Descriptions>
         {isError && <Alert type="error" message={getErrorMessage(error)} style={{ marginTop: 16 }} />}

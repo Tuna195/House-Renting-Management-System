@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -20,8 +21,8 @@ import {
   List,
   Popconfirm,
   Segmented,
+  Skeleton,
   Space,
-  Spin,
   Tag,
   Typography,
 } from 'antd';
@@ -41,7 +42,14 @@ export default function MaintenancePage() {
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
 
   // Lấy toàn bộ danh sách sự cố thuộc các tòa nhà của chủ nhà
-  const { data = [], isLoading, refetch, isFetching } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ['landlord-maintenance'],
     queryFn: () => maintenanceApi.list({ status: 'ALL' }),
   });
@@ -140,18 +148,29 @@ export default function MaintenancePage() {
       </div>
 
       {/* Nội dung danh sách */}
-      {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '60px 0' }}>
-          <Spin size="large" tip="Đang tải danh sách sự cố..." />
-        </div>
+      {isError ? (
+        <Alert
+          type="error"
+          showIcon
+          title={getErrorMessage(error)}
+          action={
+            <Button size="small" onClick={() => void refetch()}>
+              Thử lại
+            </Button>
+          }
+        />
+      ) : isLoading ? (
+        <Card style={{ borderRadius: 12 }}>
+          <Skeleton active paragraph={{ rows: 4 }} />
+        </Card>
       ) : filteredData.length === 0 ? (
         <Card style={{ borderRadius: 12, textAlign: 'center', padding: '40px 0' }}>
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
             description={
               filterStatus === 'ALL'
-                ? 'Hiện tại chưa có sự cố nào được báo cáo'
-                : `Không có sự cố nào ở trạng thái "${maintenanceStatusMap[filterStatus as MaintenanceStatus]?.label || filterStatus}"`
+                ? 'Hiện tại chưa có sự cố nào được báo cáo từ khách thuê.'
+                : `Không có sự cố nào ở trạng thái "${maintenanceStatusMap[filterStatus as MaintenanceStatus]?.label || filterStatus}".`
             }
           />
         </Card>
