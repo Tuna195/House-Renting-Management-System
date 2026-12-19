@@ -42,6 +42,9 @@ export interface Building {
   waterPrice: number;
   waterBillingType: WaterBillingType;
   invoiceDueDay: number;
+  bankBin?: string | null;
+  bankAccountNo?: string | null;
+  bankAccountName?: string | null;
   createdAt: string;
   _count?: { rooms: number };
 }
@@ -50,7 +53,13 @@ export interface Building {
 export type BuildingInput = Pick<
   Building,
   'name' | 'address' | 'electricityPrice' | 'waterPrice' | 'waterBillingType' | 'invoiceDueDay'
-> & { description?: string };
+> & {
+  description?: string;
+  bankBin?: string | null;
+  bankAccountNo?: string | null;
+  bankAccountName?: string | null;
+  oldAccountStillValid?: boolean;
+};
 
 // TODO: thêm Room, Tenant, Contract, MeterReading, Invoice... khi làm các module tương ứng
 
@@ -262,9 +271,44 @@ export interface InvoiceIntegrity {
   mismatches: string[];
 }
 
+export type QrUnavailableReason =
+  | 'INTEGRITY_TAMPERED'
+  | 'INVOICE_NOT_PAYABLE'
+  | 'NO_REMAINING_AMOUNT'
+  | 'NO_BANK_ACCOUNT'
+  | 'DEMO_ACCOUNT_NOT_ALLOWED';
+
+export interface InvoiceQrData {
+  payload: string;
+  bankBin: string;
+  bankName: string;
+  accountNo: string;
+  accountName: string;
+  amount: number;
+  asOf: string;
+  demo: boolean;
+}
+
+export interface InvoiceTransferReport {
+  id: number;
+  amount: number;
+  transferredAt: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ReportTransferInput {
+  amount: number;
+  transferredAt: string;
+  note?: string;
+}
+
 export interface InvoiceDetail extends Omit<InvoiceSummary, 'building'> {
   building: { id: number; name: string; address?: string };
   integrity?: InvoiceIntegrity;
+  qr?: InvoiceQrData | null;
+  qrUnavailableReason?: QrUnavailableReason | null;
+  transferReports?: InvoiceTransferReport[];
   issuedAt: string | null;
   paymentCode: string;
   note: string | null;
@@ -312,7 +356,7 @@ export interface UpdateDraftInvoiceInput {
 
 export interface RecordPaymentInput {
   amount: number;
-  method: 'CASH' | 'BANK_TRANSFER';
+  method: 'CASH' | 'BANK_TRANSFER' | 'VIETQR';
   paidAt?: string;
   note?: string;
 }
@@ -517,6 +561,9 @@ export interface PortalInvoiceSummary {
 export interface PortalInvoiceDetail extends PortalInvoiceSummary {
   primaryTenant?: { id: number; fullName: string } | null;
   integrity?: InvoiceIntegrity;
+  qr?: InvoiceQrData | null;
+  qrUnavailableReason?: QrUnavailableReason | null;
+  transferReports?: InvoiceTransferReport[];
   note: string | null;
   items: InvoiceItemRow[];
   payments: {

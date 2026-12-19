@@ -145,3 +145,53 @@ it('Nút In / Lưu PDF ở trang Khách thuê gọi window.print() và gắn phi
   expect(within(slip).getByText('Trần Thị Thuê')).toBeDefined();
   expect(within(slip).getByText('Số 1 Tạ Quang Bửu, Hà Nội')).toBeDefined();
 });
+
+it('InvoicePrintView vẽ SVG QR, giờ tính đến, lời nhắc portal và nhãn demo khi có dữ liệu qr', () => {
+  render(
+    <InvoicePrintView
+      printing
+      invoice={{
+        ...sampleLandlordInvoice,
+        integrity: { status: 'VALID', mismatches: [] },
+        qr: {
+          payload: '00020101021238540010A00000072701240006970436011001234567890208QRIBFTTA5303704540729400005802VN62140810HD712026116304ABCD',
+          bankBin: '970436',
+          bankName: 'Vietcombank',
+          accountNo: '0123456789',
+          accountName: 'NGUYEN VAN CHU',
+          amount: 2940000,
+          asOf: '2026-12-19T03:15:00.000Z',
+          demo: true,
+        },
+        qrUnavailableReason: null,
+      }}
+    />,
+  );
+
+  const slip = screen.getByRole('region', { name: 'Phiếu báo tiền phòng' });
+  const qrBox = within(slip).getByLabelText('Mã QR thanh toán VietQR');
+  expect(qrBox.querySelector('svg')).not.toBeNull();
+  expect(within(slip).getByText('[CHẾ ĐỘ DEMO]')).toBeDefined();
+  expect(within(slip).getByText('Vietcombank')).toBeDefined();
+  expect(within(slip).getByText('0123456789')).toBeDefined();
+  expect(within(slip).getByText(/Tính đến 10:15 19\/12\/2026/)).toBeDefined();
+  expect(within(slip).getByText(/Kiểm tra số còn thiếu mới nhất trên portal trước khi chuyển/)).toBeDefined();
+});
+
+it('InvoicePrintView ẩn mã QR và hiện cảnh báo khi hóa đơn TAMPERED', () => {
+  render(
+    <InvoicePrintView
+      printing
+      invoice={{
+        ...sampleLandlordInvoice,
+        integrity: { status: 'TAMPERED', mismatches: ['tổng tiền'] },
+        qr: null,
+        qrUnavailableReason: 'INTEGRITY_TAMPERED',
+      }}
+    />,
+  );
+
+  const slip = screen.getByRole('region', { name: 'Phiếu báo tiền phòng' });
+  expect(within(slip).queryByLabelText('Mã QR thanh toán VietQR')).toBeNull();
+  expect(within(slip).getByText(/hóa đơn không khớp bản đã phát hành/i)).toBeDefined();
+});

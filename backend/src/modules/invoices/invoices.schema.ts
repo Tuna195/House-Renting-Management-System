@@ -80,7 +80,7 @@ export const updateDraftSchema = z.object({
 
 export const recordPaymentSchema = z.object({
   amount: z.number().int('Số tiền phải là số nguyên').positive('Số tiền phải lớn hơn 0').max(MAX_MONEY),
-  method: z.enum(['CASH', 'BANK_TRANSFER']),
+  method: z.enum(['CASH', 'BANK_TRANSFER', 'VIETQR']),
   paidAt: dateTimeSchema.optional(),
   note: noteSchema.optional(),
 }).strict();

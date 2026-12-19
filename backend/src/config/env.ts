@@ -27,6 +27,10 @@ const envSchema = z.object({
   DATA_REGION: z.string().optional(),
   // Danh sách host DB được phép, cách nhau dấu phẩy (VD db.fptcloud.vn,10.0.0.5).
   DB_HOST_ALLOWLIST: z.string().optional(),
+  // Chế độ VietQR: thiếu cấu hình luôn mặc định là demo (hiện nhãn cảnh báo và chỉ sinh QR cho danh sách cho phép).
+  VIETQR_MODE: z.enum(['demo', 'live']).default('demo'),
+  // Danh sách tài khoản được phép sinh QR ở chế độ demo, dạng "BIN:STK,BIN:STK" (không commit số thật).
+  VIETQR_DEMO_ACCOUNTS: z.string().optional(),
 }).superRefine((value, ctx) => {
   if (value.NODE_ENV !== 'production' || value.REQUIRE_VN_DATA_RESIDENCY !== 'true') return;
   const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });

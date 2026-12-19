@@ -10,8 +10,9 @@ import {
 import { coversEntireInvoicePeriod, hasValidElectricityTiers, invoiceDueDate, invoicePeriod, toInvoiceInput } from './invoices.input';
 import type { BuildingPeriodInput, CancelInvoiceInput, GenerateInvoicesInput, InvoiceIssueRunInput, InvoicePreflightQuery, UpdateDraftInput } from './invoices.schema';
 import { requireInvoiceBuilding } from './invoices.list';
-import { appendInvoiceAudit, landlordActor, type AuditActor } from './invoice-audit';
+import { appendInvoiceAudit, landlordActor, listTransferReports, type AuditActor } from './invoice-audit';
 import { sealInvoices, verifyInvoiceIntegrity, withSnapshotNames } from './invoice-integrity';
+import { resolveInvoiceQr } from './invoice-qr';
 import { newPaymentCode } from './payment-code';
 
 const invoiceFields = {
@@ -74,7 +75,20 @@ export async function getInvoice(ownerId: number, id: number) {
   });
   if (!invoice) throw new AppError(404, 'Không tìm thấy hóa đơn');
   const { issuedSnapshot, ...rest } = invoice;
-  return { ...withSnapshotNames(presentInvoice(rest), issuedSnapshot), integrity: await verifyInvoiceIntegrity(id) };
+  const integrity = await verifyInvoiceIntegrity(id);
+  const [qrResult, transferReports] = await Promise.all([
+    resolveInvoiceQr({
+      invoiceId: id,
+      status: invoice.status,
+      totalAmount: invoice.totalAmount,
+      paidAmount: invoice.paidAmount,
+      paymentCode: invoice.paymentCode,
+      issuedSnapshot,
+      integrity,
+    }),
+    listTransferReports(id),
+  ]);
+  return { ...withSnapshotNames(presentInvoice(rest), issuedSnapshot), integrity, ...qrResult, transferReports };
 }
 
 export type PreflightCode =
@@ -586,9 +600,12 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
       if (!invoice) throw new AppError(404, 'Không tìm thấy hóa đơn');
       assertCanApplyPayment(invoice);
       const remaining = invoice.totalAmount - invoice.paidAmount;
-      // VietQR là tiền đã vào tài khoản: ghi nhận cả khi khách chuyển dư.
+      // VietQR là tiền đã vào tài khoản: ghi nhận cả khi khách chuyển dư; chủ nhà nhập tay bắt buộc ghi chú khoản dư.
       if (method !== 'VIETQR' && amount > remaining) {
         throw new AppError(400, `Số tiền vượt quá số còn phải thu (${vnd.format(remaining)})`);
+      }
+      if (method === 'VIETQR' && amount > remaining && ownerId !== undefined && !input.note?.trim()) {
+        throw new AppError(400, 'Vui lòng nhập ghi chú xử lý khoản tiền thừa khi ghi nhận chuyển dư qua VietQR');
       }
       const paidAmount = invoice.paidAmount + amount;
       if (paidAmount > MAX_DB_INT) throw new AppError(400, 'Số tiền vượt giới hạn cho phép');
@@ -612,6 +629,7 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
         payload: { paymentId: payment.id, amount, method, paidAmount, status, transactionRef: input.transactionRef ?? null },
       }]);
       const left = Math.max(0, invoice.totalAmount - paidAmount);
+      const overpaid = Math.max(0, paidAmount - invoice.totalAmount);
       return {
         duplicate: false,
         payment,
@@ -620,7 +638,7 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
           category: 'PAYMENT_RECEIVED' as const,
           title: 'Đã ghi nhận thanh toán',
           body: `Hóa đơn tháng ${monthLabel(invoice.period)}: đã nhận ${vnd.format(amount)}. `
-            + (left ? `Còn lại ${vnd.format(left)}.` : 'Hóa đơn đã thanh toán đủ.'),
+            + (left ? `Còn lại ${vnd.format(left)}.` : overpaid ? `Hóa đơn đã thanh toán đủ (trả dư ${vnd.format(overpaid)}).` : 'Hóa đơn đã thanh toán đủ.'),
         },
       };
     });

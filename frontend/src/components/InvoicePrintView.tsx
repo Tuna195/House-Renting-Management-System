@@ -1,9 +1,11 @@
+import { QRCode } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { formatInvoiceDate } from '../features/invoices/invoiceDates';
-import type { InvoiceItemRow, InvoiceStatus } from '../types';
+import type { InvoiceIntegrity, InvoiceItemRow, InvoiceQrData, InvoiceStatus, QrUnavailableReason } from '../types';
 import { formatPeriod, formatVND } from '../utils/format';
 import { INVOICE_STATUS } from '../utils/status';
+import { formatQrAsOf, QR_REASON_MESSAGES } from './InvoiceQrCard';
 
 const ITEM_LABELS: Record<InvoiceItemRow['type'], string> = {
   RENT: 'Tiền phòng',
@@ -29,6 +31,9 @@ export interface PrintableInvoice {
   room: { name: string };
   primaryTenant?: { fullName: string } | null;
   items: readonly InvoiceItemRow[];
+  integrity?: InvoiceIntegrity;
+  qr?: InvoiceQrData | null;
+  qrUnavailableReason?: QrUnavailableReason | null;
 }
 
 /**
@@ -71,6 +76,9 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
   if (!printing) return null;
 
   const remaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+  const isTampered = invoice.integrity?.status === 'TAMPERED' || invoice.qrUnavailableReason === 'INTEGRITY_TAMPERED';
+  const qr = !isTampered ? invoice.qr : null;
+  const fallbackReason = invoice.qrUnavailableReason ? QR_REASON_MESSAGES[invoice.qrUnavailableReason] : null;
 
   return createPortal(
     <section className="invoice-print-only" aria-label="Phiếu báo tiền phòng">
@@ -150,23 +158,57 @@ export function InvoicePrintView({ invoice, printing }: InvoicePrintViewProps) {
         {invoice.status !== 'CANCELLED' && invoice.status !== 'DRAFT' && (
           <div className="invoice-print-payment">
             <div className="invoice-print-payment-info">
-              <div className="invoice-print-payment-heading">Thông tin chuyển khoản / thanh toán</div>
-              <div>
-                Nội dung chuyển khoản: <strong className="invoice-print-code">{invoice.paymentCode}</strong>
+              <div className="invoice-print-payment-heading">
+                Thông tin chuyển khoản / thanh toán
+                {qr?.demo && <span className="invoice-print-demo-label"> [CHẾ ĐỘ DEMO]</span>}
               </div>
-              <div>
-                Số tiền cần đóng:{' '}
-                <strong>{invoice.status === 'PAID' ? '0 ₫ (Đã thanh toán đủ)' : formatVND(remaining)}</strong>
-              </div>
-              <div>
-                Hạn thanh toán: <strong>{formatInvoiceDate(invoice.dueDate)}</strong>
-              </div>
+              {isTampered ? (
+                <div className="invoice-print-tamper-warning">
+                  Cảnh báo: hóa đơn không khớp bản đã phát hành. Không hiển thị mã QR; vui lòng liên hệ chủ nhà trước khi thanh toán.
+                </div>
+              ) : qr ? (
+                <>
+                  <div>Ngân hàng: <strong>{qr.bankName}</strong></div>
+                  <div>Số tài khoản: <strong className="invoice-print-code">{qr.accountNo}</strong></div>
+                  <div>Chủ tài khoản: <strong>{qr.accountName}</strong></div>
+                  <div>
+                    Nội dung chuyển khoản: <strong className="invoice-print-code">{invoice.paymentCode}</strong>
+                  </div>
+                  <div>
+                    Số tiền cần đóng: <strong>{formatVND(qr.amount)}</strong>
+                  </div>
+                  <div>
+                    Hạn thanh toán: <strong>{formatInvoiceDate(invoice.dueDate)}</strong>
+                  </div>
+                  <div className="invoice-print-qr-note">
+                    Tính đến {formatQrAsOf(qr.asOf)}. Kiểm tra số còn thiếu mới nhất trên portal trước khi chuyển.
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    Nội dung chuyển khoản: <strong className="invoice-print-code">{invoice.paymentCode}</strong>
+                  </div>
+                  <div>
+                    Số tiền cần đóng:{' '}
+                    <strong>{invoice.status === 'PAID' ? '0 ₫ (Đã thanh toán đủ)' : formatVND(remaining)}</strong>
+                  </div>
+                  <div>
+                    Hạn thanh toán: <strong>{formatInvoiceDate(invoice.dueDate)}</strong>
+                  </div>
+                  {invoice.status !== 'PAID' && fallbackReason && (
+                    <div className="invoice-print-qr-note">{fallbackReason}</div>
+                  )}
+                </>
+              )}
               {invoice.note && <div>Ghi chú: {invoice.note}</div>}
             </div>
-            <div className="invoice-print-qr-placeholder" aria-label="Khung mã QR thanh toán">
-              <span>VietQR</span>
-              <small>(Tuần 8)</small>
-            </div>
+            {qr && (
+              <div className="invoice-print-qr-box" aria-label="Mã QR thanh toán VietQR">
+                <QRCode value={qr.payload} type="svg" errorLevel="M" bordered size={116} />
+                <small>{qr.demo ? 'VietQR (Demo)' : 'VietQR'}</small>
+              </div>
+            )}
           </div>
         )}
 

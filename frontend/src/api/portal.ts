@@ -6,6 +6,7 @@ import type {
   PortalInvoiceDetail,
   PortalInvoiceSummary,
   PortalMeResponse,
+  ReportTransferInput,
 } from '../types';
 
 export const portalApi = {
@@ -17,6 +18,13 @@ export const portalApi = {
 
   // Lấy chi tiết một hóa đơn của khách thuê
   getInvoice: (id: number) => api.get<PortalInvoiceDetail>(`/portal/invoices/${id}`).then((r) => r.data),
+
+  // Khách báo đã chuyển khoản (chỉ ghi nhật ký và báo chủ nhà, không tự gạch nợ)
+  reportTransfer: (id: number, data: ReportTransferInput) =>
+    api.post<{ reported: true; invoiceId: number; amount: number; transferredAt: string; note: string | null }>(
+      `/portal/invoices/${id}/report-transfer`,
+      data,
+    ).then((r) => r.data),
 
   // Lấy danh sách sự cố của khách đang đăng nhập
   listMaintenance: () =>

@@ -23,6 +23,15 @@ export async function getInvoice(req: Request, res: Response) {
   res.json(await service.getPortalInvoice(user.id, params.data.id));
 }
 
+export async function reportTransfer(req: Request, res: Response) {
+  const params = portalInvoiceParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    throw validationError(params.error.issues);
+  }
+  const user = currentUser(req);
+  res.status(201).json(await service.reportPortalInvoiceTransfer(user.id, params.data.id, req.body));
+}
+
 export async function listMaintenance(req: Request, res: Response) {
   const user = currentUser(req);
   const items = await service.listMyMaintenance(user.id);

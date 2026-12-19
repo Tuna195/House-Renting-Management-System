@@ -50,23 +50,64 @@ function financialPart({ id, contractId, period, revision, paymentCode, totalAmo
   };
 }
 
-type SealedInvoice = ReturnType<typeof financialPart> & { buildingName: string; buildingAddress: string; roomName: string };
+export type SealedBankAccount = {
+  bankBin: string;
+  bankAccountNo: string;
+  bankAccountName: string;
+};
+
+type SealedInvoice = ReturnType<typeof financialPart> & {
+  buildingName: string;
+  buildingAddress: string;
+  roomName: string;
+  bankAccount?: SealedBankAccount | null;
+};
 
 /** sealed được băm; party (tên khách) tách riêng, không băm, để ẩn danh hóa được mà không phá niêm phong. */
 export type IssuedSnapshot = { sealed: SealedInvoice; party: { primaryTenantName: string | null } };
+
+function normalizeSealedBankAccount(raw: {
+  bankBin?: unknown;
+  bankAccountNo?: unknown;
+  bankAccountName?: unknown;
+} | null | undefined): SealedBankAccount | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { bankBin, bankAccountNo, bankAccountName } = raw;
+  if (typeof bankBin !== 'string' || typeof bankAccountNo !== 'string' || typeof bankAccountName !== 'string') {
+    return null;
+  }
+  const bin = bankBin.trim();
+  const accountNo = bankAccountNo.trim();
+  const accountName = bankAccountName.trim();
+  if (!bin || !accountNo || !accountName) return null;
+  return { bankBin: bin, bankAccountNo: accountNo, bankAccountName: accountName };
+}
+
+/** Đọc tài khoản nhận tiền đã được niêm phong cùng hóa đơn; trả null nếu thiếu hoặc cũ chưa niêm phong. */
+export function extractSealedBankAccount(snapshot: Prisma.JsonValue | null): SealedBankAccount | null {
+  const sealed = (snapshot ?? {}) as Partial<IssuedSnapshot>;
+  return normalizeSealedBankAccount(sealed.sealed?.bankAccount);
+}
 
 const sealSource = {
   ...financialFields,
   contract: {
     select: {
-      room: { select: { name: true, building: { select: { name: true, address: true } } } },
+      room: {
+        select: {
+          name: true,
+          building: {
+            select: { name: true, address: true, bankBin: true, bankAccountNo: true, bankAccountName: true },
+          },
+        },
+      },
       tenants: { where: { isPrimary: true }, select: { tenant: { select: { fullName: true } } }, orderBy: { tenantId: 'asc' }, take: 1 },
     },
   },
 } satisfies Prisma.InvoiceSelect;
 
 /**
- * Niêm phong hóa đơn ngay trong transaction phát hành: chụp tên tòa/phòng/khách và mọi con số,
+ * Niêm phong hóa đơn ngay trong transaction phát hành: chụp tên tòa/phòng/khách, tài khoản nhận tiền và mọi con số,
  * tính HMAC rồi ghi cùng issuedAt. Trả về integrityHash theo id để ghi vào nhật ký kiểm toán.
  */
 export async function sealInvoices(tx: Prisma.TransactionClient, ids: number[], issuedAt: Date) {
@@ -78,6 +119,7 @@ export async function sealInvoices(tx: Prisma.TransactionClient, ids: number[], 
       buildingName: contract.room.building.name,
       buildingAddress: contract.room.building.address,
       roomName: contract.room.name,
+      bankAccount: normalizeSealedBankAccount(contract.room.building),
     };
     const integrityHash = integrityHmac(sealed);
     const snapshot: IssuedSnapshot = { sealed, party: { primaryTenantName: contract.tenants[0]?.tenant.fullName ?? null } };

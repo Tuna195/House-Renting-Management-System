@@ -5,20 +5,34 @@ import { signToken } from '../../middlewares/auth';
 import { errorHandler } from '../../middlewares/error-handler';
 import portalRoutes from './portal.routes';
 
-vi.mock('../../config/env', () => ({
-  env: { JWT_SECRET: 'portal-route-local-test-secret', JWT_EXPIRES_IN: '1h' },
+const mockEnv = vi.hoisted(() => ({
+  JWT_SECRET: 'portal-route-local-test-secret',
+  JWT_EXPIRES_IN: '1h',
+  VIETQR_MODE: undefined as 'demo' | 'live' | undefined,
+  VIETQR_DEMO_ACCOUNTS: undefined as string | undefined,
 }));
+vi.mock('../../config/env', () => ({ env: mockEnv }));
 
 const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   contract: { findFirst: vi.fn() },
   invoice: { findMany: vi.fn(), findFirst: vi.fn() },
   maintenanceRequest: { findMany: vi.fn(), create: vi.fn() },
+  $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
+const notificationsMock = vi.hoisted(() => ({ notify: vi.fn() }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
-vi.mock('../invoices/invoice-audit', async (original) => ({
-  ...await original<object>(), appendInvoiceAudit: (await import('../../../test-utils/integrity-mock')).integrityMocks.appendInvoiceAudit,
-}));
+vi.mock('../notifications/notifications.service', () => notificationsMock);
+vi.mock('../invoices/invoice-audit', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return {
+    ...await original<object>(),
+    appendInvoiceAudit: integrityMocks.appendInvoiceAudit,
+    findLatestPaymentInstruction: integrityMocks.findLatestPaymentInstruction,
+    listTransferReports: integrityMocks.listTransferReports,
+  };
+});
 vi.mock('../invoices/invoice-integrity', async (original) => {
   const { integrityMocks } = await import('../../../test-utils/integrity-mock');
   return { ...await original<object>(), sealInvoices: integrityMocks.sealInvoices, verifyInvoiceIntegrity: integrityMocks.verifyInvoiceIntegrity };
@@ -44,7 +58,15 @@ function expectNoPrismaCalls() {
   ].forEach((method) => expect(method).not.toHaveBeenCalled());
 }
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(async () => {
+  vi.resetAllMocks();
+  mockEnv.VIETQR_MODE = undefined;
+  mockEnv.VIETQR_DEMO_ACCOUNTS = undefined;
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  integrityMocks.verifyInvoiceIntegrity.mockResolvedValue({ status: 'NOT_SEALED', mismatches: [] });
+  integrityMocks.findLatestPaymentInstruction.mockResolvedValue(null);
+  integrityMocks.listTransferReports.mockResolvedValue([]);
+});
 
 it.each([
   { path: '/api/portal/me', headers: {}, status: 401, code: 'UNAUTHENTICATED' },
@@ -238,5 +260,106 @@ it('GET /api/portal/invoices/:id trả chi tiết hóa đơn hợp lệ', async 
     room: { name: 'P101' },
     primaryTenant: { id: 7, fullName: 'Nguyễn Văn A' },
     items: [{ description: 'Tiền phòng tháng 11', amount: 3500000 }],
+    qr: null,
+    qrUnavailableReason: 'NO_BANK_ACCOUNT',
   });
+});
+
+it('T4 ca 1, 3, 10: hóa đơn hợp đồng kết thúc còn nợ vẫn có QR demo khi nằm trong allowlist; TAMPERED ẩn QR', async () => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  const invoiceRow = {
+    id: 56,
+    contractId: 12,
+    period: '2026-10',
+    revision: 1,
+    status: 'UNPAID',
+    totalAmount: 2000000,
+    paidAmount: 0,
+    dueDate: new Date('2026-11-05T00:00:00.000Z'),
+    issuedAt: new Date('2026-11-01T00:00:00.000Z'),
+    paymentCode: 'HD2610K7M4P9X',
+    note: null,
+    issuedSnapshot: { sealed: { bankAccount: { bankBin: '970436', bankAccountNo: '0123456789', bankAccountName: 'NGUYEN VAN CHU' } } },
+    contract: {
+      room: { id: 4, name: 'P101', building: { id: 1, name: 'Nhà trọ Bách Khoa', address: 'Số 1 Đại Cồ Việt' } },
+      tenants: [{ tenant: { id: 7, fullName: 'Nguyễn Văn A' } }],
+    },
+    items: [],
+    payments: [],
+  };
+  mockEnv.VIETQR_DEMO_ACCOUNTS = '970436:0123456789';
+  integrityMocks.verifyInvoiceIntegrity.mockResolvedValue({ status: 'VALID', mismatches: [] });
+  db.invoice.findFirst.mockResolvedValueOnce(invoiceRow);
+
+  const okRes = await request('/api/portal/invoices/56', { headers: tenantA });
+  expect(okRes.status).toBe(200);
+  const okBody = await okRes.json();
+  expect(okBody.qrUnavailableReason).toBeNull();
+  expect(okBody.qr).toMatchObject({ bankBin: '970436', accountNo: '0123456789', amount: 2000000, demo: true });
+
+  integrityMocks.verifyInvoiceIntegrity.mockResolvedValue({ status: 'TAMPERED', mismatches: ['tổng tiền'] });
+  db.invoice.findFirst.mockResolvedValueOnce(invoiceRow);
+  const tamperedRes = await request('/api/portal/invoices/56', { headers: tenantA });
+  expect(tamperedRes.status).toBe(200);
+  expect(await tamperedRes.json()).toMatchObject({ qr: null, qrUnavailableReason: 'INTEGRITY_TAMPERED' });
+});
+
+it('T13: POST /api/portal/invoices/:id/report-transfer ghi nhật ký TENANT_TRANSFER_REPORTED, báo chủ nhà và không đổi paidAmount', async () => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  db.$transaction.mockImplementation((fn) => fn(db));
+  db.invoice.findFirst.mockResolvedValueOnce({
+    id: 56,
+    status: 'UNPAID',
+    period: '2026-10',
+    paymentCode: 'HD2610K7M4P9X',
+    contract: {
+      room: { id: 4, name: 'P101', building: { id: 1, name: 'Nhà trọ Bách Khoa', ownerId: 22 } },
+    },
+  });
+
+  const payload = { amount: 2000000, transferredAt: '2026-12-18T10:00:00+07:00', note: 'Chuyển từ Vietcombank' };
+  const res = await request('/api/portal/invoices/56/report-transfer', {
+    method: 'POST',
+    headers: { ...tenantA, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  expect(res.status).toBe(201);
+  expect(await res.json()).toMatchObject({ reported: true, invoiceId: 56, amount: 2000000 });
+  expect(integrityMocks.appendInvoiceAudit).toHaveBeenCalledWith(
+    db,
+    { type: 'TENANT', id: 23 },
+    [{
+      invoiceId: 56,
+      action: 'TENANT_TRANSFER_REPORTED',
+      payload: { amount: 2000000, transferredAt: '2026-12-18T03:00:00.000Z', note: 'Chuyển từ Vietcombank' },
+    }],
+  );
+  expect(notificationsMock.notify).toHaveBeenCalledWith(22, expect.objectContaining({ link: '/invoices/56' }));
+});
+
+it('T13: report-transfer trả 404 với hóa đơn nháp/khách khác và 400 với hóa đơn đã PAID', async () => {
+  db.$transaction.mockImplementation((fn) => fn(db));
+  const payload = JSON.stringify({ amount: 100000, transferredAt: '2026-12-18T10:00:00+07:00' });
+
+  db.invoice.findFirst.mockResolvedValueOnce(null);
+  const notFoundRes = await request('/api/portal/invoices/999/report-transfer', {
+    method: 'POST',
+    headers: { ...tenantA, 'Content-Type': 'application/json' },
+    body: payload,
+  });
+  expect(notFoundRes.status).toBe(404);
+
+  db.invoice.findFirst.mockResolvedValueOnce({
+    id: 56,
+    status: 'PAID',
+    period: '2026-10',
+    paymentCode: 'HD2610K7M4P9X',
+    contract: { room: { id: 4, name: 'P101', building: { id: 1, name: 'Nhà trọ Bách Khoa', ownerId: 22 } } },
+  });
+  const paidRes = await request('/api/portal/invoices/56/report-transfer', {
+    method: 'POST',
+    headers: { ...tenantA, 'Content-Type': 'application/json' },
+    body: payload,
+  });
+  expect(paidRes.status).toBe(400);
 });

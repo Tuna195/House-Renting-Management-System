@@ -194,3 +194,60 @@ it('không yêu cầu chuyển khoản trên bản in hóa đơn đã hủy', as
   expect(sheet.textContent).not.toContain('Nội dung chuyển khoản');
   expect(window.print).toHaveBeenCalledOnce();
 });
+
+it('T6: hiển thị khối QR VietQR (demo) và thông báo khách đã báo chuyển khoản trên trang chủ nhà', async () => {
+  await renderPage({
+    ...unpaid,
+    integrity: { status: 'VALID', mismatches: [] },
+    qr: {
+      payload: '00020101021238540010A00000072701240006970436011001234567890208QRIBFTTA5303704540739400005802VN62140810HD712026106304ABCD',
+      bankBin: '970436',
+      bankName: 'Vietcombank',
+      accountNo: '0123456789',
+      accountName: 'NGUYEN VAN CHU',
+      amount: 3940000,
+      asOf: '2026-12-19T03:15:00.000Z',
+      demo: true,
+    },
+    qrUnavailableReason: null,
+    transferReports: [
+      { id: 1, amount: 3940000, transferredAt: '2026-12-19T03:00:00.000Z', note: 'VCB', createdAt: '2026-12-19T03:01:00.000Z' },
+    ],
+  });
+
+  expect(screen.getByText('Bản demo — chỉ dùng tài khoản được phép kiểm thử')).toBeDefined();
+  expect(screen.getByText('Vietcombank')).toBeDefined();
+  expect(screen.getByText('0123456789')).toBeDefined();
+  expect(screen.getByText(/Tính đến 10:15 19\/12\/2026/)).toBeDefined();
+  expect(screen.getByText(/Khách đã gửi 1 báo cáo chuyển khoản/)).toBeDefined();
+  expect(document.querySelector('.invoice-qr-code-box svg')).not.toBeNull();
+});
+
+it('T15: ghi nhận VietQR chuyển dư bắt buộc nhập ghi chú và chi tiết hóa đơn hiện Đã trả dư', async () => {
+  vi.mocked(invoicesApi.recordPayment).mockResolvedValue({ ...unpaid, status: 'PAID', paidAmount: 4000000 });
+  await renderPage({ ...unpaid, status: 'PAID', paidAmount: 4000000 });
+  expect(screen.getByText(new RegExp(`Đã trả dư ${moneyText(60000)}`))).toBeDefined();
+
+  cleanup();
+  await renderPage(unpaid);
+  fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận thanh toán' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Ghi nhận thanh toán' }));
+
+  fireEvent.click(dialog.getByRole('radio', { name: 'VietQR' }));
+  const amountInput = dialog.getByRole<HTMLInputElement>('spinbutton');
+  fireEvent.change(amountInput, { target: { value: '4000000' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Ghi nhận' }));
+
+  expect(await dialog.findByText('Vui lòng nhập ghi chú xử lý khoản tiền thừa')).toBeDefined();
+  expect(invoicesApi.recordPayment).not.toHaveBeenCalled();
+
+  fireEvent.change(dialog.getByPlaceholderText(/Dư 50.000đ/), { target: { value: 'Dư 60.000đ, hoàn mặt' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Ghi nhận' }));
+
+  await waitFor(() => expect(invoicesApi.recordPayment).toHaveBeenCalledWith(11, {
+    amount: 4000000,
+    method: 'VIETQR',
+    paidAt: expect.any(String),
+    note: 'Dư 60.000đ, hoàn mặt',
+  }));
+});

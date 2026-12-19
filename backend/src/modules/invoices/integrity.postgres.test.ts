@@ -169,4 +169,32 @@ describe.skipIf(!testUrl)('Toàn vẹn hóa đơn, nhật ký kiểm toán và p
     expect((await call(`/invoices/${oldInvoice.id}/payments`, otherOwner, { amount: 1000, method: 'CASH' })).status).toBe(404);
     expect((await call(`/invoices/${oldInvoice.id}`, tenantUser)).status).toBe(403);
   });
+
+  it('T2.1: niêm phong tài khoản nhận tiền lúc phát hành; đổi tài khoản và nối PAYMENT_INSTRUCTION_CHANGED vẫn VALID; sửa lén sealed.bankAccount bị TAMPERED', async () => {
+    const { owner, tenantUser, building } = demo!;
+    const oldBank = { bankBin: '970436', bankAccountNo: '0123456789', bankAccountName: 'NGUYEN VAN CHU' };
+    const newBank = { bankBin: '970422', bankAccountNo: '0987654321', bankAccountName: 'NGUYEN VAN MOI' };
+    await db.building.update({ where: { id: building.id }, data: oldBank });
+    const id = await draftOfP101();
+    expect((await call(`/invoices/${id}/issue`, owner, {})).status).toBe(200);
+
+    await db.building.update({ where: { id: building.id }, data: newBank });
+    expect(await integrity.verifyInvoiceIntegrity(id)).toEqual({ status: 'VALID', mismatches: [] });
+    const snap = await db.invoice.findUniqueOrThrow({ where: { id }, select: { issuedSnapshot: true } });
+    expect(integrity.extractSealedBankAccount(snap.issuedSnapshot)).toEqual(oldBank);
+
+    await db.$transaction((tx) => audit.appendInvoiceAudit(tx, audit.landlordActor(owner.id), [{
+      invoiceId: id,
+      action: 'PAYMENT_INSTRUCTION_CHANGED',
+      payload: { ...newBank, previousBankBin: oldBank.bankBin, previousAccountNoMasked: '012****789' },
+    }]));
+    expect(await integrity.verifyInvoiceIntegrity(id)).toEqual({ status: 'VALID', mismatches: [] });
+    expect(await audit.findLatestPaymentInstruction(id)).toEqual(newBank);
+
+    const forged = structuredClone(snap.issuedSnapshot) as { sealed: { bankAccount: { bankAccountNo: string } } };
+    forged.sealed.bankAccount.bankAccountNo = '9999999999';
+    await db.invoice.update({ where: { id }, data: { issuedSnapshot: forged } });
+    expect(await integrity.verifyInvoiceIntegrity(id)).toEqual({ status: 'TAMPERED', mismatches: ['bản niêm phong'] });
+    expect((await call(`/portal/invoices/${id}`, tenantUser)).body).toMatchObject({ qr: null, qrUnavailableReason: 'INTEGRITY_TAMPERED' });
+  });
 });

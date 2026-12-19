@@ -11,6 +11,10 @@ export async function getOne(req: Request, res: Response) {
   res.json(await service.getBuilding(currentUser(req).id, parseId(req.params.id)));
 }
 
+export async function openInvoicesCount(req: Request, res: Response) {
+  res.json(await service.countOpenInvoicesUsingCurrentBank(currentUser(req).id, parseId(req.params.id)));
+}
+
 export async function create(req: Request, res: Response) {
   res.status(201).json(await service.createBuilding(currentUser(req).id, req.body));
 }
