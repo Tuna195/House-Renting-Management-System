@@ -141,9 +141,11 @@ export async function updateMaintenanceStatus(
     }
 
     await notify(request.createdById, {
-      title: `🛠️ Cập nhật sự cố phòng ${request.room.name}`,
+      title: `Cập nhật sự cố phòng ${request.room.name}`,
       body: bodyText,
       link: '/portal/maintenance',
+      category: 'MAINTENANCE',
+      metadata: { buildingId: request.room.building.id, buildingName: request.room.building.name, roomId: request.room.id, roomName: request.room.name },
     });
   } catch (err) {
     // Không làm gián đoạn API chính nếu thông báo gặp sự cố

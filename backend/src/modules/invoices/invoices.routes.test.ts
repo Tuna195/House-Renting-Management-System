@@ -4,20 +4,40 @@ import { signToken } from '../../middlewares/auth';
 import { errorHandler } from '../../middlewares/error-handler';
 import { createTestRequest } from '../../../test-utils/http-request';
 import invoicesRoutes from './invoices.routes';
+import { mockDraftBatch } from '../../../test-utils/draft-batch-mock';
 
-vi.mock('../../config/env', () => ({
-  env: { JWT_SECRET: 'invoice-route-local-test-secret', JWT_EXPIRES_IN: '1h' },
+const mockEnv = vi.hoisted(() => ({
+  JWT_SECRET: 'invoice-route-local-test-secret',
+  JWT_EXPIRES_IN: '1h',
+  VIETQR_MODE: 'demo' as 'demo' | 'live',
+  VIETQR_DEMO_ACCOUNTS: '970436:0123456789',
 }));
+vi.mock('../../config/env', () => ({ env: mockEnv }));
 
 const db = vi.hoisted(() => ({
   building: { findFirst: vi.fn(), findMany: vi.fn() },
-  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn() },
+  invoice: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), groupBy: vi.fn(), createManyAndReturn: vi.fn() },
+  invoiceItem: { createMany: vi.fn() },
   payment: { findUnique: vi.fn(), create: vi.fn() },
   $transaction: vi.fn(),
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
-vi.mock('../notifications/notifications.service', () => ({ notify: vi.fn() }));
+vi.mock('../notifications/notifications.service', () => ({ notifyBatch: vi.fn() }));
+vi.mock('./invoice-audit', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return {
+    ...await original<object>(),
+    appendInvoiceAudit: integrityMocks.appendInvoiceAudit,
+    findLatestPaymentInstruction: integrityMocks.findLatestPaymentInstruction,
+    listTransferReports: integrityMocks.listTransferReports,
+  };
+});
+vi.mock('./invoice-integrity', async (original) => {
+  const { integrityMocks } = await import('../../../test-utils/integrity-mock');
+  return { ...await original<object>(), sealInvoices: integrityMocks.sealInvoices, verifyInvoiceIntegrity: integrityMocks.verifyInvoiceIntegrity };
+});
 
 const app = express();
 app.use(express.json());
@@ -106,8 +126,7 @@ it.each([
   { created: 0, status: 200 },
 ])('POST payload cũ { buildingId, period } trả $status nếu tạo được $created hóa đơn', async ({ created, status }) => {
   db.building.findMany.mockResolvedValue(buildingRow(created ? [readyRoom] : []));
-  db.invoice.create.mockResolvedValue({ id: 47 });
-  db.invoice.aggregate.mockResolvedValue({ _max: { revision: null } });
+  mockDraftBatch(db);
   db.$transaction.mockImplementation((transaction) => transaction(db));
 
   const response = await generate(input);
@@ -157,7 +176,7 @@ it.each([
   ['PATCH', '/11', { items: [rent], totalAmount: 1 }],
   ['POST', '/11/payments', { amount: 0, method: 'CASH' }],
   ['POST', '/11/payments', { amount: 1.5, method: 'CASH' }],
-  ['POST', '/11/payments', { amount: 1000, method: 'VIETQR' }],
+  ['POST', '/11/payments', { amount: 1000, method: 'CARD' }],
   ['POST', '/11/payments', { amount: 1000, method: 'CASH', paidAt: 'hôm qua' }],
   ['POST', '/issue-bulk', { buildingId: 1 }],
   ['POST', '/issue-bulk', { scope: 'BUILDING', buildingId: 1, period: '2026-10' }],
@@ -206,6 +225,56 @@ it('POST /:id/payments ghi nhận và trả 201 với hóa đơn mới nhất', 
   expect(db.payment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
     invoiceId: 11, amount: 1000000, method: 'CASH', paidAt: new Date('2026-11-01T02:00:00Z'), note: 'Thu tại phòng',
   }) }));
+});
+
+it('T15: POST /:id/payments nhận VIETQR; chuyển dư không ghi chú trả 400, có ghi chú trả 201 và PAID', async () => {
+  const base = {
+    id: 11, contractId: 5, period: '2026-10', status: 'UNPAID', totalAmount: 3000000, paidAmount: 0,
+    dueDate: new Date('2026-11-05T00:00:00+07:00'), paymentCode: 'HD2610K7M4P9X', issuedSnapshot: null,
+    payments: [], contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A' } }, tenants: [] },
+  };
+  db.$transaction.mockImplementation((transaction) => transaction(db));
+
+  db.invoice.findFirst.mockResolvedValueOnce({ ...base, contract: { tenants: [] } });
+  const missingNote = await send('/11/payments', 'POST', { amount: 3050000, method: 'VIETQR' });
+  expect(missingNote.status).toBe(400);
+  expect((await missingNote.json()).message).toContain('ghi chú');
+
+  db.invoice.findFirst.mockResolvedValueOnce({ ...base, contract: { tenants: [] } });
+  const cashOver = await send('/11/payments', 'POST', { amount: 3050000, method: 'CASH', note: 'Dư 50k' });
+  expect(cashOver.status).toBe(400);
+
+  db.invoice.findFirst
+    .mockResolvedValueOnce({ ...base, contract: { tenants: [] } })
+    .mockResolvedValueOnce({ ...base, status: 'PAID', paidAmount: 3050000 });
+  db.invoice.updateMany.mockResolvedValue({ count: 1 });
+  db.payment.create.mockResolvedValue({ id: 91, invoiceId: 11, amount: 3050000 });
+
+  const ok = await send('/11/payments', 'POST', { amount: 3050000, method: 'VIETQR', note: 'Dư 50.000đ, hoàn tiền mặt' });
+  expect(ok.status).toBe(201);
+  expect(await ok.json()).toMatchObject({ status: 'PAID', paidAmount: 3050000, qr: null, qrUnavailableReason: 'INVOICE_NOT_PAYABLE' });
+});
+
+it('GET /:id trả dữ liệu qr từ bản niêm phong cho hóa đơn hợp lệ', async () => {
+  db.invoice.findFirst.mockResolvedValueOnce({
+    id: 11, contractId: 5, period: '2026-10', revision: 1, status: 'UNPAID', totalAmount: 3000000, paidAmount: 0,
+    dueDate: new Date('2026-11-05T00:00:00+07:00'), issuedAt: new Date('2026-11-01T00:00:00.000Z'),
+    paymentCode: 'HD2610K7M4P9X', note: null,
+    issuedSnapshot: { sealed: { bankAccount: { bankBin: '970436', bankAccountNo: '0123456789', bankAccountName: 'NGUYEN VAN CHU' } } },
+    contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A', address: 'HN' } }, tenants: [] },
+    items: [], payments: [],
+  });
+  const response = await request(`${root}/11`, { headers: landlord });
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.qrUnavailableReason).toBeNull();
+  expect(body.qr).toMatchObject({
+    bankBin: '970436',
+    bankName: 'Vietcombank',
+    accountNo: '0123456789',
+    amount: 3000000,
+    demo: true,
+  });
 });
 
 it('POST /issue-bulk trả số hóa đơn đã phát hành', async () => {

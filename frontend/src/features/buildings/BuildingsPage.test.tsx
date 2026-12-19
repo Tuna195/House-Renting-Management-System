@@ -13,6 +13,7 @@ import { ELECTRICITY_PRESETS } from './utilityPricing.utils';
 vi.mock('../../api/buildings', () => ({
   buildingsApi: {
     list: vi.fn(),
+    openInvoicesCount: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     updatePricing: vi.fn(),
@@ -78,6 +79,7 @@ beforeEach(() => {
   const getStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => getStyle(element));
   vi.mocked(buildingsApi.list).mockResolvedValue([tieredBuilding, flatBuilding, missingTierBuilding]);
+  vi.mocked(buildingsApi.openInvoicesCount).mockResolvedValue({ count: 0 });
   vi.mocked(buildingsApi.updatePricing).mockResolvedValue(tieredBuilding);
   vi.mocked(buildingsApi.update).mockResolvedValue(missingTierBuilding);
 });
@@ -175,4 +177,56 @@ it('không hiển thị các liên kết Ghi chỉ số thừa ở đầu trang 
   await screen.findByText('Nhà trọ Bách Khoa');
   expect(screen.getByRole('button', { name: 'Thêm tòa nhà' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: /ghi chỉ số/i })).toBeNull();
+});
+
+it('T5: đổi tài khoản ngân hàng khi còn hóa đơn chưa trả đủ thì hỏi tài khoản cũ còn nhận tiền không và gửi đúng payload', async () => {
+  const bankBuilding: Building = {
+    ...flatBuilding,
+    bankBin: '970436',
+    bankAccountNo: '0123456789',
+    bankAccountName: 'NGUYEN VAN CHU',
+  };
+  vi.mocked(buildingsApi.list).mockResolvedValue([bankBuilding]);
+  vi.mocked(buildingsApi.openInvoicesCount).mockResolvedValue({ count: 3 });
+  vi.mocked(buildingsApi.update).mockResolvedValue(bankBuilding);
+
+  renderPage();
+  const row = (await screen.findByText(bankBuilding.name)).closest('tr')!;
+  fireEvent.click(within(row).getByRole('button', { name: `Sửa ${bankBuilding.name}` }));
+
+  const modal = await screen.findByRole('dialog', { name: 'Sửa tòa nhà' });
+  const accountInput = within(modal).getByLabelText(/^Số tài khoản/);
+  fireEvent.change(accountInput, { target: { value: '0987654321' } });
+  fireEvent.blur(accountInput);
+
+  expect(await within(modal).findByText('Tòa nhà đang có 3 hóa đơn chưa thanh toán đủ dùng tài khoản cũ.')).toBeTruthy();
+  fireEvent.click(within(modal).getByRole('radio', { name: /Đã ngừng nhận/ }));
+  fireEvent.click(within(modal).getByRole('button', { name: 'Lưu' }));
+
+  await waitFor(() => {
+    expect(buildingsApi.update).toHaveBeenCalledWith(
+      bankBuilding.id,
+      expect.objectContaining({
+        bankBin: '970436',
+        bankAccountNo: '0987654321',
+        bankAccountName: 'NGUYEN VAN CHU',
+        oldAccountStillValid: false,
+      }),
+    );
+  });
+});
+
+it('T5: từ chối lưu khi nhập thiếu một trường ngân hàng', async () => {
+  renderPage();
+  const row = (await screen.findByText(flatBuilding.name)).closest('tr')!;
+  fireEvent.click(within(row).getByRole('button', { name: `Sửa ${flatBuilding.name}` }));
+
+  const modal = await screen.findByRole('dialog', { name: 'Sửa tòa nhà' });
+  const accountInput = within(modal).getByLabelText(/^Số tài khoản/);
+  fireEvent.change(accountInput, { target: { value: '0123456789' } });
+  fireEvent.blur(accountInput);
+  fireEvent.click(within(modal).getByRole('button', { name: 'Lưu' }));
+
+  expect(await within(modal).findAllByText(/Vui lòng nhập đầy đủ ngân hàng/)).toBeTruthy();
+  expect(buildingsApi.update).not.toHaveBeenCalled();
 });

@@ -23,4 +23,14 @@ export const portalInvoiceParamsSchema = z.object({
   id: httpIdSchema,
 });
 
+export const reportTransferSchema = z.object({
+  amount: z.number().int('Số tiền phải là số nguyên').positive('Số tiền phải lớn hơn 0').max(2_147_483_647),
+  transferredAt: z.string()
+    .datetime({ offset: true, message: 'Thời gian chuyển khoản không hợp lệ' })
+    .transform((value) => new Date(value))
+    .refine((date) => date.getTime() <= Date.now() + 5 * 60_000, 'Thời gian chuyển khoản không được ở tương lai'),
+  note: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
+}).strict();
+
 export type CreateMaintenanceInput = z.infer<typeof createMaintenanceSchema>;
+export type ReportTransferInput = z.infer<typeof reportTransferSchema>;

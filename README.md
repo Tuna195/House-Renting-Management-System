@@ -157,6 +157,36 @@ quan-ly-tro/
 
 ---
 
+## 🔐 Hồ sơ triển khai và dữ liệu cá nhân
+
+Theo đặc tả 05 trong `docs/specs/cron-job/` (thư mục `docs/` không đưa lên Git).
+
+| | Học tập / phát triển | Sản phẩm thật (production) |
+| :--- | :--- | :--- |
+| Database | PostgreSQL cục bộ hoặc Neon Singapore | PostgreSQL tại trung tâm dữ liệu ở Việt Nam |
+| Dữ liệu | Chỉ dữ liệu giả từ seed, không nhập CCCD/SĐT thật | Dữ liệu thật của chủ nhà và khách thuê |
+| Bản sao lưu, replica, log tập trung | Không bắt buộc | Đặt cùng hạ tầng tại Việt Nam, sao lưu có mã hóa |
+| Biến môi trường | Bỏ trống các khóa, dùng khóa dev có sẵn | Nên đặt `INVOICE_INTEGRITY_SECRET`, `PII_ENCRYPTION_KEY` ngay từ đầu; bản thương mại thêm `REQUIRE_VN_DATA_RESIDENCY=true`, `DATA_REGION=VN`, `DB_HOST_ALLOWLIST` |
+
+- Production thiếu `INVOICE_INTEGRITY_SECRET` hoặc `PII_ENCRYPTION_KEY` thì backend vẫn chạy, dẫn xuất khóa từ `JWT_SECRET` và ghi cảnh báo vào log. Đã chạy như vậy rồi thì đừng đổi `JWT_SECRET` hay thêm khóa riêng về sau, vì hóa đơn đã niêm phong sẽ báo sai lệch và CCCD cũ không giải mã được.
+- Bản demo đồ án (Render + Neon Singapore) không đặt `REQUIRE_VN_DATA_RESIDENCY`. Bản thương mại đặt `true`: backend chặn khởi động nếu `DATA_REGION` khác `VN` hoặc host DB không nằm trong `DB_HOST_ALLOWLIST`.
+- Số CCCD lưu dạng mã hóa AES-256-GCM; API chỉ trả `********1234`. Chủ nhà bấm **Xem** thì mới giải mã, mỗi lần xem ghi vào `PiiAccessLog`. Sau khi deploy migration lần đầu, chạy `npx tsx prisma/encrypt-tenant-id-numbers.ts` để mã hóa số cũ.
+- Đặt sau reverse proxy thì cấu hình `app.set('trust proxy', ...)` để `AuthAuditLog` lưu đúng IP của người dùng.
+- Cron dọn dữ liệu chạy 02:30 Chủ nhật: thông báo đã đọc quá 180 ngày, outbox đã gửi quá 14 ngày, `CronJobRun`, `InvoiceReminderLog`, `AuthAuditLog`, `PiiAccessLog` quá 24 tháng. Không bao giờ xóa hóa đơn, thanh toán, hợp đồng. Đổi thời hạn thì chạy thử với `RETENTION_DRY_RUN=true` trước.
+
+## 🏦 Cấu hình mã QR chuyển khoản (VietQR demo)
+
+Backend tự ghép chuỗi EMVCo/NAPAS247 và CRC16 (không gọi dịch vụ ngoài); frontend vẽ bằng `QRCode` (SVG) có sẵn của Ant Design. Seed mặc định **để trống** thông tin ngân hàng của tòa nhà.
+
+| Biến môi trường (`backend/.env`) | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `VIETQR_MODE` | `demo` | `demo`: hiện nhãn cảnh báo và chỉ sinh QR cho tài khoản nằm trong `VIETQR_DEMO_ACCOUNTS`. `live`: tắt nhãn demo và bỏ danh sách cho phép. |
+| `VIETQR_DEMO_ACCOUNTS` | trống | Danh sách `BIN:STK` cách nhau bởi dấu phẩy (ví dụ `970436:0000000000`). **Không commit số tài khoản thật vào repo** — chỉ khai báo trong `backend/.env` cục bộ hoặc biến môi trường khi triển khai. |
+
+- Tài khoản nhận tiền được niêm phong vào `issuedSnapshot` lúc phát hành hóa đơn; đổi tài khoản tòa nhà sẽ ghi `BankAccountAuditLog` (che giữa số tài khoản) và thông báo cho chủ nhà. Nếu chọn tài khoản cũ ngừng nhận, các hóa đơn chưa trả đủ được nối thêm dòng nhật ký `PAYMENT_INSTRUCTION_CHANGED`.
+- Hóa đơn bị sai lệch toàn vẹn (`TAMPERED`) sẽ không hiển thị mã QR.
+- Hướng nâng cấp khi chạy chính thức: đặt `VIETQR_MODE=live`, thay hoặc bổ sung `buildVietQrPayload` (tại chú thích `shortcut:` trong `backend/src/modules/invoices/vietqr.ts`) bằng API VietQR để tra tên tài khoản, gắn webhook ngân hàng đối soát theo `findPaymentCode()`, và đối chiếu chuỗi QR với đặc tả NAPAS chính thức.
+
 ## 🆘 Lỗi thường gặp
 
 | Lỗi | Cách sửa |

@@ -1,178 +1,98 @@
-import {
-  BellOutlined,
-  CheckOutlined,
-  InboxOutlined,
-} from '@ant-design/icons';
+import { BellOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, Empty, List, Popover, Spin, Typography } from 'antd';
-import dayjs from 'dayjs';
+import { Badge, Button, Drawer, Grid, Popover, Spin, Tabs, Typography } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { notificationsApi } from '../api/notifications';
-import type { NotificationItem } from '../types';
+import { useAuth } from '../features/auth/AuthContext';
+import type { NotificationGroup } from '../types';
+import { NOTIFICATION_TABS, NotificationList } from './NotificationList';
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
+  const [group, setGroup] = useState<NotificationGroup | 'ALL'>('ALL');
+  const { user } = useAuth();
   const queryClient = useQueryClient();
+  const screens = Grid.useBreakpoint();
+  const params = { group: group === 'ALL' ? undefined : group, pageSize: 10 as const };
 
-  // Tự động thăm dò thông báo mới mỗi 30 giây (polling)
+  // Chỉ thăm dò số chưa đọc (rất nhẹ) mỗi 60 giây ± 10 giây để các trình duyệt không gọi trùng một nhịp;
+  // tab ẩn thì React Query tự dừng. Danh sách chỉ tải khi mở chuông, và tải lại khi có tin mới (latestId đổi).
+  const [pollMs] = useState(() => 50_000 + Math.round(Math.random() * 20_000));
+  const summary = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: notificationsApi.unreadCount,
+    refetchInterval: pollMs,
+    refetchIntervalInBackground: false,
+  });
   const { data, isLoading } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: notificationsApi.list,
-    refetchInterval: 30_000,
+    queryKey: ['notifications', 'bell', params, summary.data?.latestId],
+    queryFn: () => notificationsApi.list(params),
+    enabled: open,
   });
 
-  const markReadMutation = useMutation({
-    mutationFn: notificationsApi.markAsRead,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
-  });
-
-  const markAllReadMutation = useMutation({
+  const markAllRead = useMutation({
     mutationFn: notificationsApi.markAllAsRead,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 
-  const unreadCount = data?.unreadCount || 0;
-  const items = data?.items || [];
-
-  const handleItemClick = (item: NotificationItem) => {
-    if (!item.readAt) {
-      markReadMutation.mutate(item.id);
-    }
-    setOpen(false);
-    if (item.link) {
-      navigate(item.link);
-    }
-  };
+  const unreadCount = summary.data?.unreadCount ?? 0;
+  const allPath = user?.role === 'TENANT' ? '/portal/notifications' : '/notifications';
 
   const content = (
-    <div style={{ width: 340, maxWidth: '85vw' }}>
-      {/* Header Popover */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          paddingBottom: 8,
-          borderBottom: '1px solid #f0f0f0',
-          marginBottom: 4,
-        }}
-      >
-        <Typography.Text strong style={{ fontSize: 15 }}>
-          Thông báo {unreadCount > 0 && `(${unreadCount} chưa đọc)`}
-        </Typography.Text>
+    <div style={{ width: screens.sm ? 360 : '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        {/* Trên ngăn kéo di động, tiêu đề "Thông báo" đã nằm ở đầu ngăn kéo. */}
+        {screens.sm
+          ? <Typography.Text strong>Thông báo{unreadCount > 0 && ` (${unreadCount} chưa đọc)`}</Typography.Text>
+          : <Typography.Text type="secondary">{unreadCount > 0 && `${unreadCount} chưa đọc`}</Typography.Text>}
         {unreadCount > 0 && (
-          <Button
-            type="link"
-            size="small"
-            icon={<CheckOutlined />}
-            loading={markAllReadMutation.isPending}
-            onClick={() => markAllReadMutation.mutate()}
-            style={{ padding: 0, fontSize: 12 }}
-          >
-            Đã đọc tất cả
+          <Button type="link" size="small" loading={markAllRead.isPending} onClick={() => markAllRead.mutate()} style={{ padding: 0 }}>
+            Đánh dấu đã đọc
           </Button>
         )}
       </div>
-
-      {/* Danh sách thông báo */}
+      <Tabs size="small" activeKey={group} onChange={(key) => setGroup(key as typeof group)}
+        items={NOTIFICATION_TABS.map(({ key, label }) => ({ key, label }))} style={{ marginBottom: 4 }} />
       {isLoading ? (
-        <div style={{ textAlign: 'center', padding: '24px 0' }}>
-          <Spin size="small" />
-        </div>
-      ) : items.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="Bạn chưa có thông báo nào"
-          style={{ margin: '20px 0' }}
-        />
+        <div style={{ textAlign: 'center', padding: '24px 0' }}><Spin size="small" /></div>
       ) : (
-        <div style={{ maxHeight: 380, overflowY: 'auto' }}>
-          <List
-            itemLayout="horizontal"
-            dataSource={items}
-            renderItem={(item) => (
-              <List.Item
-                onClick={() => handleItemClick(item)}
-                style={{
-                  cursor: 'pointer',
-                  padding: '10px 8px',
-                  borderRadius: 8,
-                  backgroundColor: item.readAt ? 'transparent' : '#f0fdf4',
-                  transition: 'background-color 0.2s',
-                  borderBottom: '1px solid #f8fafc',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = item.readAt ? '#f8fafc' : '#dcfce7';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = item.readAt ? 'transparent' : '#f0fdf4';
-                }}
-              >
-                <div style={{ width: '100%' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                    {!item.readAt && (
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          backgroundColor: '#16a34a',
-                          display: 'inline-block',
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
-                    <Typography.Text strong style={{ fontSize: 13, color: '#1e293b' }}>
-                      {item.title}
-                    </Typography.Text>
-                  </div>
-                  <Typography.Paragraph
-                    ellipsis={{ rows: 2 }}
-                    style={{ margin: '2px 0 4px', fontSize: 12, color: '#475569' }}
-                  >
-                    {item.body}
-                  </Typography.Paragraph>
-                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                    {dayjs(item.createdAt).format('HH:mm DD/MM/YYYY')}
-                  </Typography.Text>
-                </div>
-              </List.Item>
-            )}
-          />
+        <div style={{ maxHeight: 400, overflowY: 'auto' }}>
+          <NotificationList items={data?.items ?? []} onNavigate={() => setOpen(false)} emptyText="Chưa có thông báo nào" />
         </div>
       )}
+      <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 8, marginTop: 4, textAlign: 'center' }}>
+        <Link to={allPath} onClick={() => setOpen(false)}>Xem tất cả thông báo</Link>
+      </div>
     </div>
   );
 
+  const trigger = (
+    <Button type="text" shape="circle" aria-label={`Thông báo${unreadCount ? `, ${unreadCount} chưa đọc` : ''}`}
+      onClick={screens.sm ? undefined : () => setOpen(true)}
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginRight: 8 }}>
+      <Badge count={unreadCount} overflowCount={99} size="small" offset={[-2, 2]}>
+        <BellOutlined style={{ fontSize: 18, color: '#475569' }} />
+      </Badge>
+    </Button>
+  );
+
+  // Màn hẹp: popover 360px tràn khỏi mép trái, nên mở dạng ngăn kéo toàn chiều rộng.
+  if (!screens.sm) {
+    return (
+      <>
+        {trigger}
+        <Drawer placement="right" size="100%" open={open} onClose={() => setOpen(false)} title="Thông báo"
+          styles={{ body: { paddingTop: 8 } }}>
+          {content}
+        </Drawer>
+      </>
+    );
+  }
+
   return (
-    <Popover
-      content={content}
-      trigger="click"
-      open={open}
-      onOpenChange={setOpen}
-      placement="bottomRight"
-    >
-      <Button
-        type="text"
-        shape="circle"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginRight: 8,
-        }}
-        aria-label="Thông báo"
-      >
-        <Badge count={unreadCount} overflowCount={99} size="small" offset={[-2, 2]}>
-          <BellOutlined style={{ fontSize: 18, color: '#475569' }} />
-        </Badge>
-      </Button>
+    <Popover content={content} trigger="click" open={open} onOpenChange={setOpen} placement="bottomRight">
+      {trigger}
     </Popover>
   );
 }

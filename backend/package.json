@@ -14,12 +14,15 @@
     "db:seed": "prisma db seed",
     "db:seed:billing-demo": "tsx prisma/seed-billing-demo.ts",
     "db:reset": "prisma migrate reset",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "postinstall": "prisma generate",
+    "db:deploy": "node prisma/deploy-migrate.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
+    "croner": "^11.2.0",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "helmet": "^8.1.0",

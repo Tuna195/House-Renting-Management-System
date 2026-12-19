@@ -22,7 +22,7 @@ const readings = (issue: InvoiceIssue, period: string): To => ({
 const contract = (issue: InvoiceIssue): To => (issue.contractId ? `/contracts/${issue.contractId}` : '/contracts');
 
 /** Nhãn ngắn, gần gũi với chủ trọ cho từng nhóm lý do. */
-const ISSUE_TITLES: Record<InvoiceIssueCode, string> = {
+export const ISSUE_TITLES: Record<InvoiceIssueCode, string> = {
   INVALID_ELECTRICITY_TIERS: 'Chưa cài bảng giá điện',
   WATER_NOT_PER_M3: 'Tiền nước chưa tính theo số khối (m³)',
   INVALID_DUE_DAY: 'Ngày hạn đóng tiền chưa hợp lệ',

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../../middlewares/auth';
 import { validateBody } from '../../middlewares/validate';
 import * as controller from './portal.controller';
-import { createMaintenanceSchema } from './portal.schema';
+import { createMaintenanceSchema, reportTransferSchema } from './portal.schema';
 
 const router = Router();
 
@@ -17,6 +17,9 @@ router.get('/invoices', controller.listInvoices);
 
 // GET /api/portal/invoices/:id — Lấy chi tiết hóa đơn của tôi
 router.get('/invoices/:id', controller.getInvoice);
+
+// POST /api/portal/invoices/:id/report-transfer — Khách báo đã chuyển khoản (không tự đổi trạng thái hóa đơn)
+router.post('/invoices/:id/report-transfer', validateBody(reportTransferSchema), controller.reportTransfer);
 
 // GET /api/portal/maintenance — Lấy danh sách yêu cầu sự cố của tôi
 router.get('/maintenance', controller.listMaintenance);

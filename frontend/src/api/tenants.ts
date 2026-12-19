@@ -26,4 +26,9 @@ export const tenantsApi = {
   remove: (id: number) => api.delete(`/tenants/${id}`),
 
   createAccount: (id: number, data: CreateAccountInput) => api.post(`/tenants/${id}/account`, data).then((r) => r.data),
+
+  // Mỗi lần xem đầy đủ số CCCD backend ghi một dòng nhật ký truy cập.
+  revealIdNumber: (id: number) => api.post<{ idNumber: string }>(`/tenants/${id}/id-number/reveal`).then((r) => r.data),
+
+  anonymize: (id: number) => api.post<Tenant>(`/tenants/${id}/anonymize`).then((r) => r.data),
 };

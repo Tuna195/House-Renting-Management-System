@@ -25,7 +25,6 @@ export function TenantFormModal({ open, initialValues, submitting, onCancel, onS
         ...initialValues,
         dateOfBirth: initialValues.dateOfBirth ? dayjs(initialValues.dateOfBirth) : undefined,
         email: initialValues.email ?? undefined,
-        idNumber: initialValues.idNumber ?? undefined,
         hometown: initialValues.hometown ?? undefined,
         note: initialValues.note ?? undefined,
       });
@@ -78,7 +77,11 @@ export function TenantFormModal({ open, initialValues, submitting, onCancel, onS
           <Input placeholder="VD: email@gmail.com" />
         </Form.Item>
 
-        <Form.Item name="idNumber" label="Số CCCD/CMND">
+        <Form.Item
+          name="idNumber"
+          label="Số CCCD/CMND"
+          extra={initialValues?.idNumberMasked ? `Đang lưu ${initialValues.idNumberMasked}. Để trống nếu không đổi.` : undefined}
+        >
           <Input placeholder="VD: 001201012345" />
         </Form.Item>
 

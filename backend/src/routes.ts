@@ -12,6 +12,7 @@ import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import portalRoutes from './modules/portal/portal.routes';
 import notificationRoutes from './modules/notifications/notifications.routes';
 import maintenanceRoutes from './modules/maintenance/maintenance.routes';
+import { internalCronRoutes, ownerCronRoutes } from './modules/cron/cron.routes';
 
 // Nơi gắn tất cả các module vào /api. Thêm module mới thì thêm 1 dòng ở đây.
 const api = Router();
@@ -29,7 +30,9 @@ api.use('/portal', portalRoutes); // TV4 — Tuần 3 (Cổng khách thuê: Báo
 api.use('/notifications', notificationRoutes); // TV4 — Tuần 4 (Hệ thống thông báo dùng chung)
 api.use('/maintenance', maintenanceRoutes); // TV4 — Tuần 4 (Quản lý sự cố phía chủ nhà)
 api.use('/meter-readings', meterRoutes);
+api.use('/invoices/cron', ownerCronRoutes); // TV3 — Cron Job (đặt trước /invoices để không rơi vào /:id)
 api.use('/invoices', invoiceRoutes);
+api.use('/internal/cron', internalCronRoutes);
 api.use('/contracts', contractRoutes); // TV2 — Tuần 4
 api.use('/dashboard', dashboardRoutes); // TV1 — Tuần 6
 

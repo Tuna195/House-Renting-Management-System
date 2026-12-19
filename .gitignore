@@ -11,3 +11,16 @@ venv
 .venv
 docs/
 .vercel
+.local/
+
+# Tài liệu phụ (ppt, ảnh demo, báo cáo) để trong docs/, không đưa lên repo
+.ppt-build/
+output/
+
+# Skills và cấu hình agent AI
+.claude/
+.agents/
+.codex/
+.cursor/
+AGENTS.md
+CLAUDE.md

@@ -21,6 +21,7 @@ export default function TenantsPage() {
   const [searchText, setSearchText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [accountTenant, setAccountTenant] = useState<Tenant | null>(null);
+  const [revealed, setRevealed] = useState<Record<number, string>>({});
 
   const {
     data = [],
@@ -68,6 +69,23 @@ export default function TenantsPage() {
     onError: (mutationError) => message.error(getErrorMessage(mutationError)),
   });
 
+  const revealMutation = useMutation({
+    mutationFn: tenantsApi.revealIdNumber,
+    onSuccess: ({ idNumber }, id) => setRevealed((current) => ({ ...current, [id]: idNumber })),
+    onError: (mutationError) => message.error(getErrorMessage(mutationError)),
+  });
+
+  const anonymizeMutation = useMutation({
+    mutationFn: tenantsApi.anonymize,
+    onSuccess: () => {
+      message.success('Đã ẩn danh khách thuê');
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+    onError: (mutationError) => message.error(getErrorMessage(mutationError)),
+  });
+
+  const hideIdNumber = (id: number) => setRevealed(({ [id]: _hidden, ...rest }) => rest);
+
   const columns: ColumnsType<Tenant> = [
     {
       title: 'Họ tên',
@@ -77,7 +95,7 @@ export default function TenantsPage() {
         <>
           <b>{name}</b>
           <br />
-          <small>{tenant.phone}</small>
+          {tenant.anonymizedAt ? <Tag>Đã ẩn danh</Tag> : <small>{tenant.phone}</small>}
         </>
       ),
     },
@@ -94,9 +112,25 @@ export default function TenantsPage() {
     },
     {
       title: 'CCCD',
-      dataIndex: 'idNumber',
-      render: (idNumber: string | null) =>
-        idNumber ? `${'*'.repeat(Math.max(4, idNumber.length - 4))}${idNumber.slice(-4)}` : '—',
+      dataIndex: 'idNumberMasked',
+      render: (masked: string | null, tenant) => {
+        if (!masked) return '—';
+        const full = revealed[tenant.id];
+        return (
+          <Space size={4}>
+            <span>{full ?? masked}</span>
+            <Button
+              type="link"
+              size="small"
+              aria-label={`${full ? 'Ẩn' : 'Xem'} số CCCD của ${tenant.fullName}`}
+              loading={revealMutation.isPending && revealMutation.variables === tenant.id}
+              onClick={() => (full ? hideIdNumber(tenant.id) : revealMutation.mutate(tenant.id))}
+            >
+              {full ? 'Ẩn' : 'Xem'}
+            </Button>
+          </Space>
+        );
+      },
     },
     {
       title: 'Quê quán',
@@ -120,8 +154,22 @@ export default function TenantsPage() {
       align: 'right',
       render: (_, tenant) => (
         <Space>
-          {!tenant.userId && <Button onClick={() => setAccountTenant(tenant)}>Cấp tài khoản</Button>}
-          <Button aria-label={`Sửa ${tenant.fullName}`} icon={<EditOutlined />} onClick={() => setEditing(tenant)} />
+          {!tenant.userId && !tenant.anonymizedAt && <Button onClick={() => setAccountTenant(tenant)}>Cấp tài khoản</Button>}
+          {!tenant.anonymizedAt && !tenant.currentRoom && (
+            <Popconfirm
+              title={`Ẩn danh khách "${tenant.fullName}"?`}
+              description="Xóa vĩnh viễn CCCD, SĐT, email, ngày sinh, quê quán và khóa tài khoản. Hóa đơn, số tiền đã thu giữ nguyên."
+              okText="Ẩn danh"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true, loading: anonymizeMutation.isPending }}
+              onConfirm={() => anonymizeMutation.mutate(tenant.id)}
+            >
+              <Button>Ẩn danh</Button>
+            </Popconfirm>
+          )}
+          {!tenant.anonymizedAt && (
+            <Button aria-label={`Sửa ${tenant.fullName}`} icon={<EditOutlined />} onClick={() => setEditing(tenant)} />
+          )}
           <Popconfirm
             title={`Xóa khách thuê "${tenant.fullName}"?`}
             okText="Xóa"

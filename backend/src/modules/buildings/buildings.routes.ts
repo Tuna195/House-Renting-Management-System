@@ -10,6 +10,7 @@ const router = Router();
 router.use(requireAuth, requireRole('LANDLORD'));
 
 router.get('/', controller.list); //                                      GET    /api/buildings
+router.get('/:id/open-invoices-count', controller.openInvoicesCount); //  GET    /api/buildings/1/open-invoices-count
 router.get('/:id', controller.getOne); //                                 GET    /api/buildings/1
 router.post('/', validateBody(createBuildingSchema), controller.create); //  POST   /api/buildings
 router.patch('/:id', validateBody(updateBuildingSchema), controller.update); // PATCH  /api/buildings/1

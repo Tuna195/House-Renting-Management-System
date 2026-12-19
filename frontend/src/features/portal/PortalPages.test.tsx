@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { App } from 'antd';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { portalApi } from '../../api/portal';
@@ -17,6 +18,7 @@ vi.mock('../../api/portal', () => ({
     getMe: vi.fn(),
     listInvoices: vi.fn(),
     getInvoice: vi.fn(),
+    reportTransfer: vi.fn(),
   },
 }));
 
@@ -112,11 +114,14 @@ const mockInvoiceDetail: PortalInvoiceDetail = {
 
 function renderWithClient(ui: React.ReactElement, initialEntries: string[] = ['/']) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const utils = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+      <App>
+        <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+      </App>
     </QueryClientProvider>,
   );
+  return { ...utils, client };
 }
 
 beforeEach(() => {
@@ -168,8 +173,22 @@ it('PortalInvoicesPage hiển thị danh sách hóa đơn và lọc theo trạng
   expect(screen.getByText('Tháng 10/2026 · Lần 2')).toBeDefined();
 });
 
-it('PortalInvoiceDetailPage dùng InvoiceItemsTable bản gọn trên 375px và hiện khung VietQR', async () => {
-  vi.mocked(portalApi.getInvoice).mockResolvedValue(mockInvoiceDetail);
+it('PortalInvoiceDetailPage dùng InvoiceItemsTable bản gọn trên 375px và vẽ QR VietQR demo', async () => {
+  vi.mocked(portalApi.getInvoice).mockResolvedValue({
+    ...mockInvoiceDetail,
+    integrity: { status: 'VALID', mismatches: [] },
+    qr: {
+      payload: '00020101021238540010A00000072701240006970436011001234567890208QRIBFTTA5303704540739400005802VN62140810HD112026116304ABCD',
+      bankBin: '970436',
+      bankName: 'Vietcombank',
+      accountNo: '0123456789',
+      accountName: 'NGUYEN VAN CHU',
+      amount: 3940000,
+      asOf: '2026-12-19T03:15:00.000Z',
+      demo: true,
+    },
+    qrUnavailableReason: null,
+  });
 
   renderWithClient(
     <Routes>
@@ -183,7 +202,83 @@ it('PortalInvoiceDetailPage dùng InvoiceItemsTable bản gọn trên 375px và 
   expect(screen.getByText('Lần 1')).toBeDefined();
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Khoản', 'Thành tiền']);
   expect(screen.getByText(`5 × ${moneyText(25000)}`)).toBeDefined();
-  expect(screen.getByText(/Khu vực hiển thị mã VietQR/i)).toBeDefined();
+  expect(screen.getByText('Bản demo — chỉ dùng tài khoản được phép kiểm thử')).toBeDefined();
+  expect(screen.getByText('Vietcombank')).toBeDefined();
+  expect(screen.getByText('0123456789')).toBeDefined();
+  expect(screen.getByText(/Tính đến 10:15 19\/12\/2026/)).toBeDefined();
+  expect(document.querySelector('.invoice-qr-code-box svg')).not.toBeNull();
+});
+
+it('PortalInvoiceDetailPage hiện lý do khi qr=null, ẩn QR khi TAMPERED, và cập nhật QR khi tải lại (ca 6)', async () => {
+  vi.mocked(portalApi.getInvoice).mockResolvedValueOnce({
+    ...mockInvoiceDetail,
+    qr: null,
+    qrUnavailableReason: 'NO_BANK_ACCOUNT',
+  });
+  const { client } = renderWithClient(
+    <Routes>
+      <Route path="/portal/invoices/:id" element={<PortalInvoiceDetailPage />} />
+    </Routes>,
+    ['/portal/invoices/21'],
+  );
+
+  expect(await screen.findByText(/Hóa đơn chưa có thông tin tài khoản nhận tiền/)).toBeDefined();
+  expect(document.querySelector('.invoice-qr-code-box svg')).toBeNull();
+
+  // Ca 6: chủ nhà vừa ghi nhận thanh toán thành PAID → tải lại dữ liệu QR biến mất.
+  vi.mocked(portalApi.getInvoice).mockResolvedValueOnce({
+    ...mockInvoiceDetail,
+    status: 'PAID',
+    paidAmount: 3940000,
+    qr: null,
+    qrUnavailableReason: 'INVOICE_NOT_PAYABLE',
+  });
+  await client.invalidateQueries({ queryKey: ['portal', 'invoices'] });
+  expect(await screen.findByText('Hóa đơn này đã được thanh toán đủ.')).toBeDefined();
+
+  // Hóa đơn bị sửa dữ liệu (TAMPERED): ẩn mã QR và nút báo chuyển khoản.
+  vi.mocked(portalApi.getInvoice).mockResolvedValueOnce({
+    ...mockInvoiceDetail,
+    integrity: { status: 'TAMPERED', mismatches: ['tổng tiền'] },
+    qr: null,
+    qrUnavailableReason: 'INTEGRITY_TAMPERED',
+  });
+  await client.invalidateQueries({ queryKey: ['portal', 'invoices'] });
+  expect(await screen.findByText('Không hiển thị mã QR thanh toán')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Tôi đã chuyển khoản' })).toBeNull();
+});
+
+it('T13: khách bấm "Tôi đã chuyển khoản" và gửi báo cáo thành công', async () => {
+  vi.mocked(portalApi.getInvoice).mockResolvedValue({
+    ...mockInvoiceDetail,
+    qr: null,
+    qrUnavailableReason: 'NO_BANK_ACCOUNT',
+  });
+  vi.mocked(portalApi.reportTransfer).mockResolvedValue({
+    reported: true,
+    invoiceId: 21,
+    amount: 3940000,
+    transferredAt: '2026-12-19T03:00:00.000Z',
+    note: 'Đã chuyển VCB',
+  });
+
+  renderWithClient(
+    <Routes>
+      <Route path="/portal/invoices/:id" element={<PortalInvoiceDetailPage />} />
+    </Routes>,
+    ['/portal/invoices/21'],
+  );
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Tôi đã chuyển khoản' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Báo đã chuyển khoản' }));
+  fireEvent.change(dialog.getByPlaceholderText('VD: Chuyển từ Vietcombank'), { target: { value: 'Đã chuyển VCB' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Gửi báo cáo' }));
+
+  await waitFor(() => expect(portalApi.reportTransfer).toHaveBeenCalledWith(21, {
+    amount: 3940000,
+    transferredAt: expect.any(String),
+    note: 'Đã chuyển VCB',
+  }));
 });
 
 it('PortalContractPage hiển thị chi tiết hợp đồng, người ở cùng và dịch vụ', async () => {

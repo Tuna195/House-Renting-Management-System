@@ -17,6 +17,7 @@ import { formatPeriod, formatVND } from '../../utils/format';
 import { formatInvoiceDate, isInvoiceOverdue } from './invoiceDates';
 import { InvoiceDetail } from './InvoiceDetailPage';
 import { InvoiceGenerateModal } from './InvoiceGenerateModal';
+import { CronRunsModal } from './CronRunsModal';
 
 const tabs = [
   { key: 'ACTIVE', label: 'Tất cả' },
@@ -78,6 +79,7 @@ export default function InvoicesPage() {
   const pageSize = search.get('pageSize') === '5' ? 5 : 10;
   const filters = ready ? { buildingId, period, status: tab, q: query || undefined, floor, roomId, page, pageSize } satisfies InvoiceFilters : undefined;
   const [generating, setGenerating] = useState(false);
+  const [cronOpen, setCronOpen] = useState(false);
   const [detail, setDetail] = useState<{ id: number; open: boolean }>();
   const [run, setRun] = useState<IssueRun>();
   const [progress, setProgress] = useState<InvoiceIssueProgress>();
@@ -205,6 +207,7 @@ export default function InvoicesPage() {
   return (
     <div className="page-stack invoice-list-page">
       <PageHeading title="Hóa đơn">
+        <Button onClick={() => setCronOpen(true)}>Tạo nháp tự động</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setGenerating(true)}>Tạo hóa đơn</Button>
       </PageHeading>
 
@@ -317,6 +320,7 @@ export default function InvoicesPage() {
         onClose: () => setDetail({ ...detail, open: false }),
         afterClose: () => setDetail(undefined),
       }} />}
+      {cronOpen && <CronRunsModal onClose={() => setCronOpen(false)} />}
       {generating && (
         <InvoiceGenerateModal period={period} buildingId={buildingId} buildings={buildings.data ?? []}
           onCreated={(createdPeriod, createdBuildingId) => setSearch(billingSearch({ buildingId: createdBuildingId, period: createdPeriod }), { replace: true })}

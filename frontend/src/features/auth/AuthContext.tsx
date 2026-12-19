@@ -48,6 +48,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    // Ghi nhật ký đăng xuất khi token còn; lỗi mạng không chặn việc đăng xuất ở máy này.
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) authApi.logout(token).catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
     queryClient.clear(); // xóa dữ liệu đã cache của người dùng cũ
     setUser(null);

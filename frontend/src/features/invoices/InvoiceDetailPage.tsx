@@ -8,7 +8,9 @@ import { getErrorMessage } from '../../api/client';
 import { invoicesApi } from '../../api/invoices';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
+import { InvoiceQrCard } from '../../components/InvoiceQrCard';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
+import { IntegrityAlert } from '../../components/IntegrityAlert';
 import { PageHeading } from '../../components/PageHeading';
 import type { InvoiceDetail } from '../../types';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
@@ -99,6 +101,7 @@ export function InvoiceDetail({ id, overlay }: {
   });
 
   const remaining = data ? Math.max(0, data.totalAmount - data.paidAmount) : 0;
+  const overpaid = data ? Math.max(0, data.paidAmount - data.totalAmount) : 0;
   const listScope = readBillingSearch(new URLSearchParams(search));
   const returnSearch = listScope.buildingId !== undefined && listScope.period ? search
     : data ? billingSearch({ buildingId: data.building.id, period: data.period }).toString() : '';
@@ -148,6 +151,7 @@ export function InvoiceDetail({ id, overlay }: {
       {isError && <Alert type="error" title={getErrorMessage(error)} />}
       {data && (
         <>
+          <IntegrityAlert integrity={data.integrity} audience="LANDLORD" />
           <Button icon={<PrinterOutlined />} onClick={handlePrint}>In / Lưu PDF</Button>
           <Descriptions size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }}>
             <Descriptions.Item label="Tòa nhà">{data.building.name}</Descriptions.Item>
@@ -168,8 +172,40 @@ export function InvoiceDetail({ id, overlay }: {
             <Statistic title="Còn lại" value={formatVND(remaining)}
               className={remaining > 0 ? 'invoice-summary-due' : 'invoice-summary-settled'} />
           </div>
+          {overpaid > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title={`Đã trả dư ${formatVND(overpaid)}`}
+              description="Vui lòng hoàn tiền thủ công cho khách thuê nếu chưa xử lý."
+            />
+          )}
+          {data.transferReports && data.transferReports.length > 0 && (data.status === 'UNPAID' || data.status === 'PARTIAL') && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              title={`Khách đã gửi ${data.transferReports.length} báo cáo chuyển khoản`}
+              description={`Gần nhất: ${formatVND(data.transferReports[0].amount)} lúc ${paidAtFormat.format(new Date(data.transferReports[0].transferredAt))}${data.transferReports[0].note ? ` — ${data.transferReports[0].note}` : ''}. Vui lòng kiểm tra sao kê rồi bấm Ghi nhận thanh toán.`}
+            />
+          )}
           <Typography.Title level={3} className="form-section-title">Các khoản tính tiền</Typography.Title>
           <InvoiceItemsTable items={data.items} totalAmount={data.totalAmount} />
+          {data.status !== 'DRAFT' && (
+            <div style={{ marginTop: 16 }}>
+              <InvoiceQrCard
+                status={data.status}
+                totalAmount={data.totalAmount}
+                paidAmount={data.paidAmount}
+                paymentCode={data.paymentCode}
+                qr={data.qr}
+                qrUnavailableReason={data.qrUnavailableReason}
+                integrity={data.integrity}
+                audience="LANDLORD"
+              />
+            </div>
+          )}
           {data.status !== 'DRAFT' && (
             <>
               <Typography.Title level={3} className="form-section-title" style={{ marginTop: 24 }}>Lịch sử thanh toán</Typography.Title>

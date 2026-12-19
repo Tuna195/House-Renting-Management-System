@@ -1,8 +1,16 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { AppError } from '../../utils/app-error';
+import { appendInvoiceAudit, listTransferReports, tenantActor } from '../invoices/invoice-audit';
+import { verifyInvoiceIntegrity, withSnapshotNames } from '../invoices/invoice-integrity';
+import { resolveInvoiceQr } from '../invoices/invoice-qr';
 import { notify } from '../notifications/notifications.service';
-import type { CreateMaintenanceInput } from './portal.schema';
+import type { CreateMaintenanceInput, ReportTransferInput } from './portal.schema';
+
+const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+const vnDateTime = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
 
 const portalInvoiceFields = {
   id: true,
@@ -197,6 +205,7 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     select: {
       ...portalInvoiceFields,
       note: true,
+      issuedSnapshot: true,
       contract: {
         select: {
           ...portalInvoiceContractFields.select,
@@ -240,9 +249,104 @@ export async function getPortalInvoice(userId: number, invoiceId: number) {
     throw new AppError(404, 'Không tìm thấy hóa đơn');
   }
 
+  const { issuedSnapshot, ...rest } = invoice;
+  const view = { ...presentPortalInvoice(rest), primaryTenant: rest.contract.tenants?.[0]?.tenant ?? null };
+  const integrity = await verifyInvoiceIntegrity(invoiceId);
+  const [qrResult, transferReports] = await Promise.all([
+    resolveInvoiceQr({
+      invoiceId,
+      status: invoice.status,
+      totalAmount: invoice.totalAmount,
+      paidAmount: invoice.paidAmount,
+      paymentCode: invoice.paymentCode,
+      issuedSnapshot,
+      integrity,
+    }),
+    listTransferReports(invoiceId),
+  ]);
+  return { ...withSnapshotNames(view, issuedSnapshot), integrity, ...qrResult, transferReports };
+}
+
+/**
+ * Khách báo "Tôi đã chuyển khoản": chỉ ghi nhận vào nhật ký kiểm toán và báo chủ nhà kiểm tra.
+ * Tuyệt đối không tự đổi trạng thái hay paidAmount của hóa đơn.
+ */
+export async function reportPortalInvoiceTransfer(userId: number, invoiceId: number, input: ReportTransferInput) {
+  const note = input.note?.trim() || null;
+  const transferredAtIso = input.transferredAt.toISOString();
+
+  const invoice = await prisma.$transaction(async (tx) => {
+    const found = await tx.invoice.findFirst({
+      where: {
+        id: invoiceId,
+        ...portalInvoiceScope(userId),
+      },
+      select: {
+        id: true,
+        status: true,
+        period: true,
+        paymentCode: true,
+        contract: {
+          select: {
+            room: {
+              select: {
+                id: true,
+                name: true,
+                building: { select: { id: true, name: true, ownerId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!found) throw new AppError(404, 'Không tìm thấy hóa đơn');
+    if (found.status !== 'UNPAID' && found.status !== 'PARTIAL') {
+      throw new AppError(400, 'Chỉ báo chuyển khoản cho hóa đơn chưa thanh toán đủ');
+    }
+
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${found.id} FOR UPDATE`;
+    }
+
+    await appendInvoiceAudit(tx, tenantActor(userId), [{
+      invoiceId: found.id,
+      action: 'TENANT_TRANSFER_REPORTED',
+      payload: {
+        amount: input.amount,
+        transferredAt: transferredAtIso,
+        note,
+      },
+    }]);
+
+    return found;
+  });
+
+  try {
+    const { room } = invoice.contract;
+    await notify(room.building.ownerId, {
+      title: `Khách báo đã chuyển khoản — ${room.name}`,
+      body: `Hóa đơn ${invoice.paymentCode}: khách báo đã chuyển ${vnd.format(input.amount)} lúc ${vnDateTime.format(input.transferredAt)}. Vui lòng kiểm tra sao kê và xác nhận thủ công.`,
+      link: `/invoices/${invoice.id}`,
+      category: 'GENERAL',
+      metadata: {
+        buildingId: room.building.id,
+        buildingName: room.building.name,
+        roomId: room.id,
+        roomName: room.name,
+        period: invoice.period,
+        invoiceId: invoice.id,
+      },
+    });
+  } catch (error) {
+    console.error('Lỗi gửi thông báo báo chuyển khoản:', error);
+  }
+
   return {
-    ...presentPortalInvoice(invoice),
-    primaryTenant: invoice.contract.tenants?.[0]?.tenant ?? null,
+    reported: true,
+    invoiceId: invoice.id,
+    amount: input.amount,
+    transferredAt: transferredAtIso,
+    note,
   };
 }
 
@@ -314,9 +418,13 @@ export async function createMaintenance(userId: number, input: CreateMaintenance
   try {
     const ownerId = created.room.building.ownerId;
     await notify(ownerId, {
-      title: `⚠️ Sự cố mới phòng ${created.room.name}`,
+      title: `Sự cố mới phòng ${created.room.name}`,
       body: `Khách báo: ${input.title}. Nhấn để xem và xử lý.`,
       link: '/maintenance',
+      category: 'MAINTENANCE',
+      metadata: {
+        buildingId: created.room.building.id, buildingName: created.room.building.name, roomId: created.room.id, roomName: created.room.name,
+      },
     });
   } catch (err) {
     console.error('Lỗi gửi thông báo cho chủ nhà:', err);
