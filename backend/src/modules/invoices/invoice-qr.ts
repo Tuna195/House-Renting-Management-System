@@ -39,7 +39,7 @@ export interface ResolveInvoiceQrInput {
   now?: Date;
 }
 
-function isDemoAccountAllowed(bin: string, accountNo: string, rawList: string | undefined): boolean {
+export function isDemoAccountAllowed(bin: string, accountNo: string, rawList: string | undefined): boolean {
   if (!rawList) return false;
   const target = `${bin}:${accountNo}`;
   return rawList
@@ -63,7 +63,7 @@ export async function resolveInvoiceQr({
   issuedSnapshot,
   integrity,
   now = new Date(),
-}: ResolveInvoiceQrInput): Promise<InvoiceQrResult> {
+}: ResolveInvoiceQrInput, db?: Pick<Prisma.TransactionClient, 'invoiceAuditLog'>): Promise<InvoiceQrResult> {
   if (integrity.status === 'TAMPERED') {
     return { qr: null, qrUnavailableReason: 'INTEGRITY_TAMPERED' };
   }
@@ -75,7 +75,8 @@ export async function resolveInvoiceQr({
     return { qr: null, qrUnavailableReason: 'NO_REMAINING_AMOUNT' };
   }
 
-  const bankAccount = (await findLatestPaymentInstruction(invoiceId)) ?? extractSealedBankAccount(issuedSnapshot);
+  const instruction = db ? await findLatestPaymentInstruction(invoiceId, db) : await findLatestPaymentInstruction(invoiceId);
+  const bankAccount = instruction === undefined ? extractSealedBankAccount(issuedSnapshot) : instruction;
   if (!bankAccount) {
     return { qr: null, qrUnavailableReason: 'NO_BANK_ACCOUNT' };
   }

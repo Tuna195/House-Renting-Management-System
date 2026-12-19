@@ -64,7 +64,7 @@ beforeEach(async () => {
   mockEnv.VIETQR_DEMO_ACCOUNTS = undefined;
   const { integrityMocks } = await import('../../../test-utils/integrity-mock');
   integrityMocks.verifyInvoiceIntegrity.mockResolvedValue({ status: 'NOT_SEALED', mismatches: [] });
-  integrityMocks.findLatestPaymentInstruction.mockResolvedValue(null);
+  integrityMocks.findLatestPaymentInstruction.mockResolvedValue(undefined);
   integrityMocks.listTransferReports.mockResolvedValue([]);
 });
 

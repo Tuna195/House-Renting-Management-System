@@ -25,6 +25,7 @@ const db = vi.hoisted(() => ({
     deleteMany: vi.fn(),
   },
   $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
 }));
 
 const notificationsMock = vi.hoisted(() => ({
@@ -301,7 +302,8 @@ describe('buildings.service', () => {
     db.building.findFirst.mockResolvedValue(existing);
     db.building.update.mockResolvedValue({ ...existing, ...newBank });
     db.invoice.findMany.mockResolvedValue([matchedInvoice, otherBankInvoice, unsealedInvoice]);
-    auditMock.findLatestPaymentInstruction.mockResolvedValue(null);
+    auditMock.findLatestPaymentInstruction.mockResolvedValue(undefined);
+    db.$queryRaw.mockResolvedValue([{ id: matchedInvoice.id }]);
     db.bankAccountAuditLog.create.mockResolvedValue({ id: 2 });
 
     await updateBuilding(1, 10, { ...newBank, oldAccountStillValid: false });
@@ -352,7 +354,7 @@ describe('buildings.service', () => {
       { id: 2, period: '2026-12', issuedSnapshot: { sealed: { bankAccount: oldBank } }, contract: { room: { id: 2, name: 'P102' }, tenants: [] } },
     ]);
     auditMock.findLatestPaymentInstruction
-      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(newBank);
 
     expect(await countOpenInvoicesUsingCurrentBank(1, 10)).toEqual({ count: 1 });

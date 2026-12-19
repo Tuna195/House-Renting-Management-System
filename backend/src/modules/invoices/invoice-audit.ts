@@ -60,17 +60,17 @@ function parsePaymentInstructionPayload(payload: Prisma.JsonValue): SealedBankAc
   return { bankBin: bin, bankAccountNo: accountNo, bankAccountName: accountName };
 }
 
-/** Chỉ dẫn nhận tiền mới nhất trong nhật ký hóa đơn (nếu chủ nhà đã chuyển sang tài khoản mới). */
+/** undefined: dùng bản niêm phong; null: chỉ dẫn đã bị thu hồi hoặc không còn hợp lệ. */
 export async function findLatestPaymentInstruction(
   invoiceId: number,
   db: Partial<Pick<Prisma.TransactionClient, 'invoiceAuditLog'>> = prisma,
-): Promise<SealedBankAccount | null> {
+): Promise<SealedBankAccount | null | undefined> {
   const row = await db.invoiceAuditLog?.findFirst({
     where: { invoiceId, action: 'PAYMENT_INSTRUCTION_CHANGED' },
     orderBy: { seq: 'desc' },
     select: { payload: true },
   });
-  return row ? parsePaymentInstructionPayload(row.payload) : null;
+  return row ? parsePaymentInstructionPayload(row.payload) : undefined;
 }
 
 /** Tối đa 5 lần báo chuyển khoản gần nhất do khách gửi, mới nhất lên đầu. */

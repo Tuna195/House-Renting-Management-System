@@ -107,6 +107,9 @@ export interface Room {
   // Chỉ có ở GET /rooms (danh sách): người đại diện HĐ đang hiệu lực, có hóa đơn quá hạn không
   primaryTenant?: Pick<Tenant, 'id' | 'fullName' | 'phone'> | null;
   hasOverdueInvoice?: boolean;
+  overdue?: { since: string; balance: number } | null;
+  contractEndDate?: string | null;
+  openMaintenanceCount?: number;
 }
 
 export type RoomInput = Pick<Room, 'buildingId' | 'name' | 'baseRent' | 'maxOccupants'> & {
@@ -332,6 +335,7 @@ export interface InvoiceListRow {
   dueDate: string;
   settledAt: string | null;
   roomName: string;
+  buildingName?: string;
   tenantName: string | null;
 }
 
@@ -340,8 +344,10 @@ export interface InvoiceListResult {
   total: number;
   page: number;
   pageSize: number;
+  filteredTotals?: { invoiced: number; collected: number; remaining: number };
   summary: {
     draft: number; due: number; paid: number; cancelled: number;
+    overdue?: number; partial?: number;
     invoiced: number; collected: number; remaining: number;
   };
 }
@@ -604,8 +610,11 @@ export interface DashboardSummary {
   collectedThisMonth: number;
   outstanding: number;
   overdueCount: number;
+  overdueBalance: number;
   openMaintenanceCount: number;
   expiringContractsCount: number;
+  expiringContracts: { id: number; endDate: string; roomName: string; tenantName: string | null }[];
+  billing: { period: string; deadline: string; readings: number; generated: number; issued: number; paid: number };
   overdueInvoices: DashboardOverdueInvoice[]; // tối đa 5, quá hạn lâu nhất lên đầu
   recentMaintenance: DashboardMaintenance[]; // tối đa 5 sự cố chưa xử lý xong, mới nhất lên đầu
 }

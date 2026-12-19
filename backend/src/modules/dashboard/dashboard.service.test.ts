@@ -4,9 +4,10 @@ import { getSummary, vietnamMonthRange } from './dashboard.service';
 const db = vi.hoisted(() => ({
   room: { groupBy: vi.fn() },
   payment: { aggregate: vi.fn() },
-  invoice: { aggregate: vi.fn(), count: vi.fn(), findMany: vi.fn() },
+  invoice: { aggregate: vi.fn(), count: vi.fn(), findMany: vi.fn(), groupBy: vi.fn() },
   maintenanceRequest: { count: vi.fn(), findMany: vi.fn() },
-  contract: { count: vi.fn() },
+  contract: { count: vi.fn(), findMany: vi.fn() },
+  meterReading: { count: vi.fn() },
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 
@@ -40,6 +41,12 @@ beforeEach(() => {
   db.maintenanceRequest.count.mockResolvedValue(4);
   db.maintenanceRequest.findMany.mockResolvedValue([]);
   db.contract.count.mockResolvedValue(1);
+  db.contract.findMany.mockResolvedValue([]);
+  db.meterReading.count.mockResolvedValue(2);
+  db.invoice.groupBy.mockResolvedValue([
+    { status: 'DRAFT', _count: { _all: 1 } },
+    { status: 'PAID', _count: { _all: 1 } },
+  ]);
 });
 
 describe('vietnamMonthRange', () => {
@@ -61,6 +68,7 @@ describe('getSummary', () => {
     expect(result.collectedThisMonth).toBe(5_000_000);
     expect(result.outstanding).toBe(7_500_000); // 9.000.000 − 1.500.000
     expect(result.overdueCount).toBe(2);
+    expect(result.billing).toMatchObject({ period: '2026-11', readings: 2, generated: 2, issued: 1, paid: 1 });
     expect(result.openMaintenanceCount).toBe(4);
     expect(result.expiringContractsCount).toBe(1);
     expect(result.overdueInvoices[0]).toMatchObject({

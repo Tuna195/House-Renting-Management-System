@@ -8,5 +8,6 @@ const router = Router();
 router.use(requireAuth, requireRole('LANDLORD'));
 
 router.get('/summary', controller.summary); // GET /api/dashboard/summary
+router.get('/revenue', controller.revenue);
 
 export default router;

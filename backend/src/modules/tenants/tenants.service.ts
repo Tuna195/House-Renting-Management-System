@@ -93,7 +93,7 @@ export async function anonymizeTenant(ownerId: number, id: number) {
   return prisma.$transaction(async (tx) => {
     const tenant = await tx.tenant.findFirst({
       where: { id, ownerId },
-      include: { contracts: { select: { contract: { select: { id: true, status: true } } } } },
+      include: { contracts: { select: { isPrimary: true, contract: { select: { id: true, status: true } } } } },
     });
     if (!tenant) throw notFound('người thuê');
     if (tenant.anonymizedAt) throw new AppError(409, 'Khách thuê đã được ẩn danh');
@@ -107,12 +107,25 @@ export async function anonymizeTenant(ownerId: number, id: number) {
 
     const alias = `Khách đã ẩn danh #T${id}`;
     const now = new Date();
-    if (contractIds.length) {
-      await tx.$executeRaw`
-        UPDATE "Invoice"
-        SET "issuedSnapshot" = jsonb_set("issuedSnapshot", '{party,primaryTenantName}', to_jsonb(${alias}::text))
-        WHERE "contractId" = ANY(${contractIds}) AND "issuedSnapshot" -> 'party' ->> 'primaryTenantName' = ${tenant.fullName}`;
-    }
+    const primaryContractIds = tenant.contracts.filter(({ isPrimary }) => isPrimary).map(({ contract }) => contract.id);
+    await tx.$executeRaw`
+      UPDATE "Invoice" i
+      SET "issuedSnapshot" = jsonb_set(i."issuedSnapshot", '{party,primaryTenantName}', to_jsonb(${alias}::text))
+      FROM "Contract" c JOIN "Room" r ON r.id = c."roomId" JOIN "Building" b ON b.id = r."buildingId"
+      WHERE c.id = i."contractId" AND b."ownerId" = ${ownerId}
+        AND i."issuedSnapshot" #>> '{party,primaryTenantName}' IS NOT NULL
+        AND (
+          i."issuedSnapshot" #>> '{party,primaryTenantId}' = ${String(id)}
+          OR (
+            NOT (i."issuedSnapshot" -> 'party' ? 'primaryTenantId')
+            AND c.id = ANY(${primaryContractIds}::integer[])
+            AND NOT EXISTS (
+              SELECT 1 FROM "ContractTenant" ct JOIN "Tenant" t ON t.id = ct."tenantId"
+              WHERE ct."contractId" = c.id AND t.id <> ${id}
+                AND t."fullName" = i."issuedSnapshot" #>> '{party,primaryTenantName}'
+            )
+          )
+        )`;
     if (tenant.userId) {
       const userId = tenant.userId;
       await tx.user.update({

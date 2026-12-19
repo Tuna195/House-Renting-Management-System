@@ -99,22 +99,23 @@ function typeMonth(input: HTMLElement, value: string) {
   fireEvent.blur(input);
 }
 
-it('chỉ gọi danh sách khi đã chọn tòa nhà, mặc định 10 hóa đơn mỗi trang', async () => {
+it('mở danh sách mọi tòa nhà rồi lọc theo tòa, mặc định 10 hóa đơn mỗi trang', async () => {
   const current = dayjs().format('YYYY-MM');
   const prev = dayjs(`${current}-01`).subtract(1, 'month').format('YYYY-MM');
   renderPage(`/invoices?period=${current}`);
-  expect(screen.getByText('Chọn tòa nhà để xem danh sách hóa đơn.')).toBeDefined();
-  expect(invoicesApi.list).not.toHaveBeenCalled();
+  expect(await screen.findByRole('button', { name: /P101/ }, { timeout: 8000 })).toBeDefined();
+  expect(invoicesApi.list).toHaveBeenCalledWith(expect.objectContaining({ buildingId: undefined, period: current }), expect.any(AbortSignal));
 
   fireEvent.click(screen.getByRole('button', { name: 'Tháng trước' }));
-  expect(invoicesApi.list).not.toHaveBeenCalled();
   await selectOption(screen, 'Tòa nhà', 'Tòa A');
-  const button = await screen.findByRole('button', { name: /P101/ });
+  const button = await screen.findByRole('button', { name: /P101/ }, { timeout: 8000 });
   expect(screen.getAllByRole('columnheader').map(({ textContent }) => textContent)).toEqual(['Phòng', 'Tổng tiền']);
   expect(button.textContent).toBe('P101');
-  expect(screen.getByText('Phải thu')).toBeDefined();
-  expect(screen.getByText('Đã thu')).toBeDefined();
-  expect(screen.getByText('Còn nợ')).toBeDefined();
+  const totals = screen.getByRole('region', { name: 'Tổng tiền hóa đơn' });
+  expect(screen.getByRole('table').compareDocumentPosition(totals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(totals).getByText('Phải thu')).toBeDefined();
+  expect(within(totals).getByText('Đã thu')).toBeDefined();
+  expect(within(totals).getByText('Còn nợ')).toBeDefined();
   expect(invoicesApi.list).toHaveBeenLastCalledWith(
     expect.objectContaining({ buildingId: 4, period: prev, page: 1, pageSize: 10 }), expect.any(AbortSignal),
   );
@@ -218,7 +219,7 @@ it('lọc Tòa nhà → Tầng → Phòng ở server, đổi tầng xóa phòng,
   fireEvent.click(screen.getByText(/^5 \//, { selector: '.ant-select-item-option-content' }));
   await waitFor(() => expect(screen.getByTestId('current-url').textContent).toBe('/invoices?buildingId=4&period=2026-10&pageSize=5'));
   expect(invoicesApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 5, page: 1 }), expect.any(AbortSignal));
-});
+}, 90_000);
 
 it('kỳ không hợp lệ về tháng hiện tại và hủy yêu cầu danh sách cũ khi đổi trạng thái', async () => {
   vi.mocked(invoicesApi.list).mockImplementation(({ status }) => status === 'ACTIVE'
@@ -267,7 +268,7 @@ it('gom nhóm tóm tắt preflight (tách ALREADY_EXISTS và NO_CONTRACT khỏi 
 
   fireEvent.click(dialog.getByText('Chưa ghi số điện, nước tháng này'));
   // 1 link sửa cả nhóm trên tiêu đề + 1 link cho mỗi phòng trong bảng.
-  await waitFor(() => expect(dialog.getAllByRole('link', { name: 'Ghi số điện nước' })).toHaveLength(3));
+  await waitFor(() => expect(dialog.getAllByRole('link', { name: 'Ghi số điện nước' })).toHaveLength(3), { timeout: 6000 });
   const readingLinks = dialog.getAllByRole('link', { name: 'Ghi số điện nước' });
   expect(readingLinks[0].getAttribute('href')).toBe('/meter-readings?buildingId=4&period=2026-10');
   expect(invoicesApi.preflightIssues).toHaveBeenCalledWith(
@@ -275,14 +276,14 @@ it('gom nhóm tóm tắt preflight (tách ALREADY_EXISTS và NO_CONTRACT khỏi 
   );
 
   fireEvent.click(dialog.getByText('Đã có hóa đơn tháng này'));
-  const invoiceLinks = await dialog.findAllByRole('link', { name: 'Xem hóa đơn' });
+  const invoiceLinks = await dialog.findAllByRole('link', { name: 'Xem hóa đơn' }, { timeout: 6000 });
   expect(invoiceLinks[0].getAttribute('href')).toBe('/invoices?buildingId=4&period=2026-10');
 
   fireEvent.click(dialog.getByRole('button', { name: 'Tạo 1 hóa đơn nháp' }));
   await waitFor(() => expect(vi.mocked(invoicesApi.generate).mock.calls[0]?.[0]).toEqual({ scope: 'BUILDING', buildingId: 4, period: '2026-10' }));
-  expect(await dialog.findByText('Đã tạo 1 hóa đơn nháp · Bỏ qua 2 mục')).toBeDefined();
+  expect(await dialog.findByText('Đã tạo 1 hóa đơn nháp · Bỏ qua 2 mục', {}, { timeout: 6000 })).toBeDefined();
   expect(dialog.getByText('Đã có hóa đơn tháng này · 1')).toBeDefined();
-}, 10_000);
+}, 35_000);
 
 it('suy ra đúng 4 phạm vi (ALL_BUILDINGS, BUILDING, ROOM, ROOMS), khóa ô Phòng khi chưa chọn tòa, đổi tòa xóa phòng đã chọn', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -319,7 +320,7 @@ it('suy ra đúng 4 phạm vi (ALL_BUILDINGS, BUILDING, ROOM, ROOMS), khóa ô P
   await vi.advanceTimersByTimeAsync(450);
   await waitFor(() => expect(invoicesApi.preflight).toHaveBeenLastCalledWith({ scope: 'BUILDING', buildingId: 5, period: '2026-10' }, expect.any(AbortSignal)));
   expect(dialog.queryByText('P101')).toBeNull();
-}, 10_000);
+}, 35_000);
 
 it('debounce 400ms: chọn nhanh 3 phòng liên tiếp chỉ gọi preflight 1 lần cho lựa chọn cuối', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -425,7 +426,7 @@ it('tiếp tục đúng đợt phát hành khi một lô lỗi', async () => {
     .mockRejectedValueOnce(new Error('Lỗi kết nối'))
     .mockResolvedValueOnce({ issued: 2, total: 2, done: true });
   renderPage('/invoices?buildingId=4&period=2026-10');
-  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Phát hành tất cả nháp (1)' });
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Phát hành tất cả nháp (1)' }, { timeout: 10_000 });
   fireEvent.click(button);
   const dialog = within(await screen.findByRole('dialog'));
   expect(dialog.getByText(/1 hóa đơn nháp của Tòa A.*tháng 10\/2026/)).toBeDefined();

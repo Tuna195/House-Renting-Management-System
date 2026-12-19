@@ -10,7 +10,7 @@ import {
   advanceInvoiceIssueRun, applyPayment, cancelInvoice, generateInvoices, getInvoice, issueBulkInvoices, issueInvoice,
   preflightInvoices, summarizeInvoiceGeneration, updateDraftInvoice,
 } from './invoices.service';
-import { invoiceRoomOptions, listInvoices } from './invoices.list';
+import { exportInvoices, invoiceRoomOptions, listInvoices } from './invoices.list';
 
 function invoiceId(req: Request) {
   const params = invoiceParamsSchema.safeParse(req.params);
@@ -22,6 +22,12 @@ export async function list(req: Request, res: Response) {
   const filters = invoiceFiltersSchema.safeParse(req.query);
   if (!filters.success) throw validationError(filters.error.issues);
   res.json(await listInvoices(currentUser(req).id, filters.data));
+}
+
+export async function exportList(req: Request, res: Response) {
+  const filters = invoiceFiltersSchema.safeParse(req.query);
+  if (!filters.success) throw validationError(filters.error.issues);
+  res.set('Cache-Control', 'private, no-store').json(await exportInvoices(currentUser(req).id, filters.data));
 }
 
 export async function detail(req: Request, res: Response) {

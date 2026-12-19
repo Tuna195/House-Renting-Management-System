@@ -3,13 +3,11 @@
 // Làm xong trang nào: thêm route thật trong router.tsx rồi XÓA owner/week ở đây.
 import {
   AlertOutlined,
-  AppstoreOutlined,
   BankOutlined,
   DashboardOutlined,
   FileDoneOutlined,
   FileTextOutlined,
   HomeOutlined,
-  LayoutOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   ToolOutlined,
@@ -21,21 +19,20 @@ export interface NavItem {
   label: string;
   icon: ReactNode;
   group?: string;
+  relatedPath?: string;
   owner?: string;
   week?: number;
 }
 
 export const landlordNav: NavItem[] = [
   { path: '/', label: 'Tổng quan', icon: <DashboardOutlined /> },
-  { path: '/buildings', label: 'Tòa nhà', icon: <BankOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/rooms', label: 'Phòng', icon: <HomeOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/room-map', label: 'Sơ đồ phòng', icon: <LayoutOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/tenants', label: 'Khách thuê', icon: <TeamOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/services', label: 'Dịch vụ', icon: <AppstoreOutlined />, group: 'Quản lý cho thuê' },
-  { path: '/meter-readings', label: 'Ghi chỉ số điện nước', icon: <ThunderboltOutlined />, group: 'Thu tiền hằng tháng' },
-  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined />, group: 'Thu tiền hằng tháng' },
-  { path: '/maintenance', label: 'Xử lý sự cố', icon: <ToolOutlined />, group: 'Vận hành' },
+  { path: '/rooms', label: 'Phòng', icon: <HomeOutlined />, group: 'Cho thuê' },
+  { path: '/tenants', label: 'Khách thuê', icon: <TeamOutlined />, group: 'Cho thuê' },
+  { path: '/contracts', label: 'Hợp đồng', icon: <FileDoneOutlined />, group: 'Cho thuê' },
+  { path: '/meter-readings', label: 'Ghi chỉ số điện nước', icon: <ThunderboltOutlined />, group: 'Thu tiền' },
+  { path: '/invoices', label: 'Hóa đơn', icon: <FileTextOutlined />, group: 'Thu tiền' },
+  { path: '/maintenance', label: 'Sự cố', icon: <ToolOutlined />, group: 'Vận hành' },
+  { path: '/buildings', label: 'Tòa nhà và dịch vụ', icon: <BankOutlined />, group: 'Cài đặt', relatedPath: '/services' },
 ];
 
 export const tenantNav: NavItem[] = [

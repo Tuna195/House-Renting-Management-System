@@ -19,10 +19,13 @@ export function newPaymentCode(period: string) {
   return `HD${period.slice(2, 4)}${period.slice(5, 7)}${body}${checkChar(body)}`;
 }
 
-/** Tìm mã trong nội dung chuyển khoản (ngân hàng có thể đổi chữ thường), trả mã hợp lệ đầu tiên. */
-export function findPaymentCode(text: string) {
+/** Duyệt mọi mã hợp lệ trong nội dung chuyển khoản, kể cả khi ngân hàng đổi chữ thường. */
+export function* paymentCodesIn(text: string) {
   for (const [, yymm, body, check] of text.toUpperCase().matchAll(/HD(\d{4})([2-9A-HJKMNP-TV-Z]{6})([2-9A-HJKMNP-TV-Z])/g)) {
-    if (checkChar(body) === check) return `HD${yymm}${body}${check}`;
+    if (checkChar(body) === check) yield `HD${yymm}${body}${check}`;
   }
-  return null;
+}
+
+export function findPaymentCode(text: string) {
+  return paymentCodesIn(text).next().value ?? null;
 }

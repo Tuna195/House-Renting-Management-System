@@ -12,7 +12,11 @@ export function formatInvoiceDate(value: string) {
 }
 
 export function isInvoiceOverdue(dueDate: string, now: Date = new Date()) {
-  return vietnamDay(new Date(dueDate)) < vietnamDay(now);
+  return invoiceDaysOverdue(dueDate, now) > 0;
+}
+
+export function invoiceDaysOverdue(dueDate: string, now: Date = new Date()) {
+  return Math.max(0, vietnamDay(now) - vietnamDay(new Date(dueDate)));
 }
 
 const vietnamDateKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });

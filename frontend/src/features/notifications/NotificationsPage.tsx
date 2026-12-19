@@ -7,6 +7,7 @@ import { PageHeading } from '../../components/PageHeading';
 import type { NotificationGroup } from '../../types';
 import { useAuth } from '../auth/AuthContext';
 import { ConsentCard } from './ConsentCard';
+import { WebPushCard } from './WebPushCard';
 
 const PAGE_SIZE = 20;
 
@@ -81,6 +82,7 @@ export default function NotificationsPage() {
           </Typography.Text>
         )}
       </Card>
+      {user && <WebPushCard userId={user.id} />}
       {user?.role === 'TENANT' && <ConsentCard />}
     </>
   );

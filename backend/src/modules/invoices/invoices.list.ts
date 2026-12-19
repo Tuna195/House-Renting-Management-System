@@ -9,12 +9,13 @@ const debtStatuses = Prisma.sql`('UNPAID', 'PARTIAL')`;
 type Row = {
   id: number; status: InvoiceStatus; totalAmount: number; paidAmount: number;
   paymentCode: string; createdAt: Date; dueDate: Date; settledAt: Date | null;
-  roomName: string; tenantName: string | null;
+  roomName: string; buildingName: string; tenantName: string | null;
 };
 
 type Totals = {
-  total: number; draft: number; due: number; paid: number; cancelled: number;
+  total: number; draft: number; due: number; overdue: number; partial: number; paid: number; cancelled: number;
   invoiced: number; collected: number; remaining: number;
+  filteredInvoiced: number; filteredCollected: number; filteredRemaining: number;
 };
 
 export async function requireInvoiceBuilding(ownerId: number, buildingId: number) {
@@ -24,14 +25,18 @@ export async function requireInvoiceBuilding(ownerId: number, buildingId: number
 }
 
 export async function listInvoices(ownerId: number, { buildingId, period, status, q, floor, roomId, page, pageSize }: InvoiceFilters) {
-  await requireInvoiceBuilding(ownerId, buildingId);
+  if (buildingId !== undefined) await requireInvoiceBuilding(ownerId, buildingId);
+  const buildingFilter = buildingId === undefined ? Prisma.empty : Prisma.sql`AND b.id = ${buildingId}`;
   const scope = Prisma.sql`FROM "Room" r
     JOIN "Building" b ON b.id = r."buildingId"
     JOIN "Contract" c ON c."roomId" = r.id
     JOIN "Invoice" i ON i."contractId" = c.id
-    WHERE b.id = ${buildingId} AND b."ownerId" = ${ownerId} AND i.period = ${period}`;
+    WHERE b."ownerId" = ${ownerId} AND i.period = ${period} ${buildingFilter}`;
+  const today = startOfVietnamDay();
+  const overdue = Prisma.sql`i.status IN ${debtStatuses} AND i."dueDate" < ${today}`;
   const statusFilter = status === 'ACTIVE' ? Prisma.sql`i.status <> 'CANCELLED'`
-    : status === 'DUE' ? Prisma.sql`i.status IN ${debtStatuses}` : Prisma.sql`i.status = ${status}::"InvoiceStatus"`;
+    : status === 'DUE' ? Prisma.sql`i.status IN ${debtStatuses}`
+      : status === 'OVERDUE' ? overdue : Prisma.sql`i.status = ${status}::"InvoiceStatus"`;
   const floorFilter = floor === undefined ? Prisma.empty
     : floor === 'unset' ? Prisma.sql`AND r.floor IS NULL` : Prisma.sql`AND r.floor = ${floor}`;
   const roomFilter = roomId ? Prisma.sql`AND r.id = ${roomId}` : Prisma.empty;
@@ -43,20 +48,20 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
     )
   )` : Prisma.empty;
 
-  const today = startOfVietnamDay();
+  const visible = Prisma.sql`${statusFilter} ${floorFilter} ${roomFilter} ${searchFilter}`;
   const [rows, [totals]] = await prisma.$transaction([
     prisma.$queryRaw<Row[]>`
       WITH page AS (
         SELECT i.id, i.status, i."totalAmount", i."paidAmount", i."paymentCode", i."createdAt", i."dueDate",
-          c.id AS "contractId", r.name AS "roomName",
+          c.id AS "contractId", r.name AS "roomName", b.name AS "buildingName",
           CASE WHEN i.status IN ${debtStatuses} AND i."dueDate" < ${today} THEN 0
             WHEN i.status IN ${debtStatuses} THEN 1 WHEN i.status = 'DRAFT' THEN 2
             WHEN i.status = 'PAID' THEN 3 ELSE 4 END AS priority
-        ${scope} AND ${statusFilter} ${floorFilter} ${roomFilter} ${searchFilter}
+        ${scope} AND ${visible}
         ORDER BY priority, i."dueDate", r.name, i.id
         LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
       )
-      SELECT p.id, p.status, p."totalAmount", p."paidAmount", p."paymentCode", p."createdAt", p."dueDate", p."roomName",
+      SELECT p.id, p.status, p."totalAmount", p."paidAmount", p."paymentCode", p."createdAt", p."dueDate", p."roomName", p."buildingName",
         tenant."fullName" AS "tenantName", settlement."settledAt"
       FROM page p
       LEFT JOIN LATERAL (
@@ -74,19 +79,32 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
       ) settlement ON true
       ORDER BY p.priority, p."dueDate", p."roomName", p.id`,
     prisma.$queryRaw<Totals[]>`
-      SELECT count(*) FILTER (WHERE ${statusFilter} ${floorFilter} ${roomFilter} ${searchFilter})::int AS total,
+      SELECT count(*) FILTER (WHERE ${visible})::int AS total,
         count(*) FILTER (WHERE i.status = 'DRAFT')::int AS draft,
         count(*) FILTER (WHERE i.status IN ${debtStatuses})::int AS due,
+        count(*) FILTER (WHERE ${overdue})::int AS overdue,
+        count(*) FILTER (WHERE i.status = 'PARTIAL')::int AS partial,
         count(*) FILTER (WHERE i.status = 'PAID')::int AS paid,
         count(*) FILTER (WHERE i.status = 'CANCELLED')::int AS cancelled,
         coalesce(sum(i."totalAmount") FILTER (WHERE i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS invoiced,
         coalesce(sum(i."paidAmount") FILTER (WHERE i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS collected,
-        coalesce(sum(greatest(i."totalAmount" - i."paidAmount", 0)) FILTER (WHERE i.status IN ${debtStatuses}), 0)::float8 AS remaining
+        coalesce(sum(greatest(i."totalAmount" - i."paidAmount", 0)) FILTER (WHERE i.status IN ${debtStatuses}), 0)::float8 AS remaining,
+        coalesce(sum(i."totalAmount") FILTER (WHERE (${visible}) AND i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS "filteredInvoiced",
+        coalesce(sum(i."paidAmount") FILTER (WHERE (${visible}) AND i.status IN ('UNPAID', 'PARTIAL', 'PAID')), 0)::float8 AS "filteredCollected",
+        coalesce(sum(greatest(i."totalAmount" - i."paidAmount", 0)) FILTER (WHERE (${visible}) AND i.status IN ${debtStatuses}), 0)::float8 AS "filteredRemaining"
       ${scope}`,
   ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 
-  const { total, ...summary } = totals;
-  return { rows, total, summary, page, pageSize };
+  const { total, filteredInvoiced, filteredCollected, filteredRemaining, ...summary } = totals;
+  return { rows, total, summary, filteredTotals: { invoiced: filteredInvoiced, collected: filteredCollected, remaining: filteredRemaining }, page, pageSize };
+}
+
+/** Xuất cùng tập dữ liệu và cùng thứ tự với sổ hóa đơn trong một snapshot. */
+export async function exportInvoices(ownerId: number, filters: InvoiceFilters) {
+  // Một tiêu đề và tối đa 1.048.575 dòng dữ liệu trong một worksheet Excel.
+  const result = await listInvoices(ownerId, { ...filters, page: 1, pageSize: 1_048_575 });
+  if (result.total > result.rows.length) throw new AppError(400, 'Danh sách quá lớn. Chọn thêm bộ lọc rồi xuất lại.');
+  return result.rows;
 }
 
 export async function invoiceRoomOptions(ownerId: number, buildingId: number, q: string) {

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { servicesApi } from '../../api/services';
@@ -151,7 +152,9 @@ export default function ServicesPage() {
 
   return (
     <div className="page-stack">
-      <PageHeading title="Dịch vụ" description="Đặt phí theo tòa nhà cho các dịch vụ như Internet hoặc giữ xe, rồi thêm vào hợp đồng." />
+      <PageHeading title="Dịch vụ" description="Đặt phí theo tòa nhà cho các dịch vụ như Internet hoặc giữ xe, rồi thêm vào hợp đồng.">
+        <Link to="/buildings" className="page-action-link">Tòa nhà</Link>
+      </PageHeading>
       <Card>
         <Space wrap style={{ marginBottom: 16 }}>
           <Select
