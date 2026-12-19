@@ -16,8 +16,7 @@
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "db:deploy": "prisma migrate deploy",
-    "vercel-build": "node prisma/vercel-migrate.mjs"
+    "db:deploy": "node prisma/deploy-migrate.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
