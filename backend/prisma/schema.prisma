@@ -61,6 +61,9 @@ model Building {
   waterPrice       Int // VND / m3 hoặc VND / người tùy waterBillingType
   waterBillingType WaterBillingType @default(PER_M3)
   invoiceDueDay    Int              @default(5) // Hạn đóng tiền: ngày X của tháng sau kỳ
+  bankBin          String? // Mã BIN ngân hàng NAPAS (6 chữ số)
+  bankAccountNo    String? // Số tài khoản nhận tiền (kiểu chuỗi để giữ số 0 đầu)
+  bankAccountName  String? // Tên chủ tài khoản in hoa không dấu
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -276,6 +279,8 @@ enum InvoiceAuditAction {
   DRAFT_EDITED
   ISSUED
   PAYMENT_APPLIED
+  PAYMENT_INSTRUCTION_CHANGED
+  TENANT_TRANSFER_REPORTED
   CANCELLED
   REMINDED
 }
@@ -575,4 +580,23 @@ model PiiAccessLog {
 
   @@index([tenantId, createdAt])
   @@index([createdAt])
+}
+
+/// Nhật ký đổi tài khoản ngân hàng nhận tiền của tòa nhà. Không FK để còn giữ khi xóa tòa nhà.
+model BankAccountAuditLog {
+  id                   Int      @id @default(autoincrement())
+  buildingId           Int
+  actorId              Int
+  oldBankBin           String?
+  newBankBin           String?
+  oldAccountNoMasked   String?
+  newAccountNoMasked   String?
+  oldAccountName       String?
+  newAccountName       String?
+  oldAccountStillValid Boolean?
+  affectedInvoiceCount Int      @default(0)
+  createdAt            DateTime @default(now())
+
+  @@index([buildingId, createdAt])
+  @@index([actorId, createdAt])
 }

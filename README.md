@@ -174,6 +174,19 @@ Theo đặc tả 05 trong `docs/specs/cron-job/` (thư mục `docs/` không đư
 - Đặt sau reverse proxy thì cấu hình `app.set('trust proxy', ...)` để `AuthAuditLog` lưu đúng IP của người dùng.
 - Cron dọn dữ liệu chạy 02:30 Chủ nhật: thông báo đã đọc quá 180 ngày, outbox đã gửi quá 14 ngày, `CronJobRun`, `InvoiceReminderLog`, `AuthAuditLog`, `PiiAccessLog` quá 24 tháng. Không bao giờ xóa hóa đơn, thanh toán, hợp đồng. Đổi thời hạn thì chạy thử với `RETENTION_DRY_RUN=true` trước.
 
+## 🏦 Cấu hình mã QR chuyển khoản (VietQR demo)
+
+Backend tự ghép chuỗi EMVCo/NAPAS247 và CRC16 (không gọi dịch vụ ngoài); frontend vẽ bằng `QRCode` (SVG) có sẵn của Ant Design. Seed mặc định **để trống** thông tin ngân hàng của tòa nhà.
+
+| Biến môi trường (`backend/.env`) | Mặc định | Ý nghĩa |
+| --- | --- | --- |
+| `VIETQR_MODE` | `demo` | `demo`: hiện nhãn cảnh báo và chỉ sinh QR cho tài khoản nằm trong `VIETQR_DEMO_ACCOUNTS`. `live`: tắt nhãn demo và bỏ danh sách cho phép. |
+| `VIETQR_DEMO_ACCOUNTS` | trống | Danh sách `BIN:STK` cách nhau bởi dấu phẩy (ví dụ `970436:0000000000`). **Không commit số tài khoản thật vào repo** — chỉ khai báo trong `backend/.env` cục bộ hoặc biến môi trường khi triển khai. |
+
+- Tài khoản nhận tiền được niêm phong vào `issuedSnapshot` lúc phát hành hóa đơn; đổi tài khoản tòa nhà sẽ ghi `BankAccountAuditLog` (che giữa số tài khoản) và thông báo cho chủ nhà. Nếu chọn tài khoản cũ ngừng nhận, các hóa đơn chưa trả đủ được nối thêm dòng nhật ký `PAYMENT_INSTRUCTION_CHANGED`.
+- Hóa đơn bị sai lệch toàn vẹn (`TAMPERED`) sẽ không hiển thị mã QR.
+- Hướng nâng cấp khi chạy chính thức: đặt `VIETQR_MODE=live`, thay hoặc bổ sung `buildVietQrPayload` (tại chú thích `shortcut:` trong `backend/src/modules/invoices/vietqr.ts`) bằng API VietQR để tra tên tài khoản, gắn webhook ngân hàng đối soát theo `findPaymentCode()`, và đối chiếu chuỗi QR với đặc tả NAPAS chính thức.
+
 ## 🆘 Lỗi thường gặp
 
 | Lỗi | Cách sửa |

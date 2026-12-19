@@ -1,14 +1,17 @@
-import { ArrowLeftOutlined, PrinterOutlined, QrcodeOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Descriptions, Flex, List, Skeleton, Space, Typography } from 'antd';
+import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Card, DatePicker, Descriptions, Flex, Form, Input, InputNumber, List, Modal, Skeleton, Typography } from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
 import { IntegrityAlert } from '../../components/IntegrityAlert';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
+import { InvoiceQrCard } from '../../components/InvoiceQrCard';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
-import { formatDate, formatPeriod, formatVND } from '../../utils/format';
+import { formatDate, formatPeriod, formatVND, moneyFormatter, moneyParser } from '../../utils/format';
 import { formatInvoiceDate, isInvoiceOverdue } from '../invoices/invoiceDates';
 
 const PAYMENT_METHOD_LABEL: Record<'CASH' | 'BANK_TRANSFER' | 'VIETQR', string> = {
@@ -17,11 +20,25 @@ const PAYMENT_METHOD_LABEL: Record<'CASH' | 'BANK_TRANSFER' | 'VIETQR', string> 
   VIETQR: 'VietQR',
 };
 
+const dateTimeFormat = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
+interface TransferReportValues {
+  amount: number;
+  transferredAt: Dayjs;
+  note?: string;
+}
+
 export default function PortalInvoiceDetailPage() {
   const { id = '' } = useParams();
   const invoiceId = Number(id);
   const validId = /^[1-9]\d{0,9}$/.test(id) && invoiceId <= 2_147_483_647;
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
   const { printing, handlePrint } = useInvoicePrint();
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportForm] = Form.useForm<TransferReportValues>();
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['portal', 'invoices', 'detail', invoiceId],
@@ -29,9 +46,33 @@ export default function PortalInvoiceDetailPage() {
     enabled: validId,
   });
 
+  const reportMutation = useMutation({
+    mutationFn: (values: TransferReportValues) => portalApi.reportTransfer(invoiceId, {
+      amount: values.amount,
+      transferredAt: values.transferredAt.toISOString(),
+      note: values.note?.trim() || undefined,
+    }),
+    onSuccess: async () => {
+      setReportOpen(false);
+      message.success('Đã gửi báo chuyển khoản. Chủ nhà sẽ kiểm tra và xác nhận.');
+      await queryClient.invalidateQueries({ queryKey: ['portal', 'invoices'] });
+    },
+    onError: (mutationError) => {
+      message.error(getErrorMessage(mutationError));
+    },
+  });
+
   const overdue = data ? isInvoiceOverdue(data.dueDate) : false;
   const remaining = data ? Math.max(0, data.totalAmount - data.paidAmount) : 0;
+  const overpaid = data ? Math.max(0, data.paidAmount - data.totalAmount) : 0;
   const isUnpaid = data ? data.status === 'UNPAID' || data.status === 'PARTIAL' : false;
+  const isTampered = data?.integrity?.status === 'TAMPERED' || data?.qrUnavailableReason === 'INTEGRITY_TAMPERED';
+
+  function openReportModal() {
+    reportForm.resetFields();
+    reportForm.setFieldsValue({ amount: remaining > 0 ? remaining : undefined, transferredAt: dayjs() });
+    setReportOpen(true);
+  }
 
   return (
     <>
@@ -106,6 +147,15 @@ export default function PortalInvoiceDetailPage() {
                 </Flex>
               </Card>
 
+              {overpaid > 0 && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={`Đã trả dư ${formatVND(overpaid)}`}
+                  description="Vui lòng liên hệ chủ nhà để được hoàn lại khoản tiền thừa."
+                />
+              )}
+
               <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
                 <Descriptions.Item label="Địa chỉ">{data.building.address}</Descriptions.Item>
                 <Descriptions.Item label="Phiên bản">Lần {data.revision}</Descriptions.Item>
@@ -125,42 +175,45 @@ export default function PortalInvoiceDetailPage() {
             <InvoiceItemsTable items={data.items} totalAmount={data.totalAmount} compact />
           </Card>
 
-          {/* Khung chừa chỗ cho mã VietQR sẽ tích hợp ở Tuần 8 */}
-          <Card
-            title={
-              <Space>
-                <QrcodeOutlined />
-                <span>Thanh toán chuyển khoản VietQR</span>
-              </Space>
-            }
-            styles={{ body: { padding: 16 } }}
-          >
-            {data.status === 'PAID' ? (
-              <Alert type="success" showIcon message="Hóa đơn này đã được thanh toán đủ." />
-            ) : data.status === 'CANCELLED' ? (
-              <Alert type="info" showIcon message="Hóa đơn này đã bị hủy." />
-            ) : (
-              <Flex
-                vertical
-                align="center"
-                gap={8}
-                style={{
-                  padding: '20px 12px',
-                  border: '1px dashed #d9d9d9',
-                  borderRadius: 12,
-                  background: '#fafafa',
-                  textAlign: 'center',
-                }}
-              >
-                <QrcodeOutlined style={{ fontSize: 40, color: '#8c8c8c' }} />
-                <Typography.Text strong>Khu vực hiển thị mã VietQR (đang tích hợp)</Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  Nội dung chuyển khoản dự kiến: <Typography.Text code>{data.paymentCode}</Typography.Text> · Số tiền:{' '}
-                  <strong>{formatVND(remaining)}</strong>
-                </Typography.Text>
-              </Flex>
-            )}
-          </Card>
+          <InvoiceQrCard
+            status={data.status}
+            totalAmount={data.totalAmount}
+            paidAmount={data.paidAmount}
+            paymentCode={data.paymentCode}
+            qr={data.qr}
+            qrUnavailableReason={data.qrUnavailableReason}
+            integrity={data.integrity}
+            audience="TENANT"
+            actions={isUnpaid && !isTampered ? (
+              <Button type="primary" onClick={openReportModal}>
+                Tôi đã chuyển khoản
+              </Button>
+            ) : undefined}
+          />
+
+          {data.transferReports && data.transferReports.length > 0 && (
+            <Card title="Báo chuyển khoản đã gửi (chờ chủ nhà xác nhận)" styles={{ body: { padding: 16 } }}>
+              <List
+                size="small"
+                dataSource={data.transferReports}
+                renderItem={(report) => (
+                  <List.Item>
+                    <Flex justify="space-between" style={{ width: '100%' }} gap={8}>
+                      <div>
+                        <Typography.Text strong>{dateTimeFormat.format(new Date(report.transferredAt))}</Typography.Text>
+                        {report.note && (
+                          <div>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{report.note}</Typography.Text>
+                          </div>
+                        )}
+                      </div>
+                      <Typography.Text strong>{formatVND(report.amount)}</Typography.Text>
+                    </Flex>
+                  </List.Item>
+                )}
+              />
+            </Card>
+          )}
 
           {data.payments.length > 0 && (
             <Card title="Lịch sử thanh toán" styles={{ body: { padding: 16 } }}>
@@ -191,6 +244,46 @@ export default function PortalInvoiceDetailPage() {
         </>
       )}
       </Flex>
+      {reportOpen && (
+        <Modal
+          open={reportOpen}
+          title="Báo đã chuyển khoản"
+          okText="Gửi báo cáo"
+          cancelText="Đóng"
+          confirmLoading={reportMutation.isPending}
+          onCancel={() => setReportOpen(false)}
+          onOk={() => reportForm.submit()}
+        >
+          <Typography.Paragraph type="secondary">
+            Thao tác này chỉ gửi thông báo cho chủ nhà kiểm tra sao kê, chưa tự động cập nhật trạng thái hóa đơn.
+          </Typography.Paragraph>
+          <Form
+            form={reportForm}
+            layout="vertical"
+            requiredMark="optional"
+            onFinish={(values) => reportMutation.mutate(values)}
+          >
+            <Form.Item name="amount" label="Số tiền đã chuyển (đ)" rules={[{ required: true, message: 'Nhập số tiền' }]}>
+              <InputNumber min={1} precision={0} style={{ width: '100%' }} formatter={moneyFormatter} parser={moneyParser} />
+            </Form.Item>
+            <Form.Item
+              name="transferredAt"
+              label="Thời điểm chuyển khoản"
+              rules={[{ required: true, message: 'Chọn thời điểm chuyển khoản' }]}
+            >
+              <DatePicker
+                showTime={{ format: 'HH:mm' }}
+                format="DD/MM/YYYY HH:mm"
+                style={{ width: '100%' }}
+                disabledDate={(day) => day.isAfter(dayjs(), 'day')}
+              />
+            </Form.Item>
+            <Form.Item name="note" label="Ghi chú">
+              <Input maxLength={500} placeholder="VD: Chuyển từ Vietcombank" />
+            </Form.Item>
+          </Form>
+        </Modal>
+      )}
       {data && <InvoicePrintView invoice={data} printing={printing} />}
     </>
   );

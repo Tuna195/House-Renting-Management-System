@@ -38,6 +38,11 @@ it('tạo biểu giá cùng Nhà trọ Bách Khoa khi seed DB mới', async () =
   expect(db.building.create).toHaveBeenCalledWith(expect.objectContaining({
     data: expect.objectContaining({ name: 'Nhà trọ Bách Khoa', electricityTiers: { create: tiers } }),
   }));
+  for (const [args] of db.building.create.mock.calls) {
+    expect(args.data).not.toHaveProperty('bankBin');
+    expect(args.data).not.toHaveProperty('bankAccountNo');
+    expect(args.data).not.toHaveProperty('bankAccountName');
+  }
   expect(db.meterReading.create).toHaveBeenCalled();
   expect(db.buildingElectricityTier.createMany).not.toHaveBeenCalled();
 });

@@ -302,11 +302,21 @@ describe('T06 · phát hành và thu tiền', () => {
     });
   });
 
-  it('applyPayment: VietQR được chuyển dư và chuyển PAID; tiền mặt vượt số còn lại → 400', async () => {
+  it('applyPayment: VietQR được chuyển dư và chuyển PAID; chủ nhà nhập tay dư thiếu ghi chú → 400; tiền mặt dư → 400', async () => {
     db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'UNPAID' });
     await applyPayment({ invoiceId: 11, amount: 4000000, method: 'VIETQR', transactionRef: 'FT1' });
     expect(db.invoice.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: 11 } }));
     expect(db.invoice.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { paidAmount: 4000000, status: 'PAID' } }));
+
+    db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'UNPAID' });
+    await expect(applyPayment({ invoiceId: 11, amount: 4000000, method: 'VIETQR', ownerId: 1 })).rejects.toMatchObject({ status: 400 });
+
+    db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'UNPAID' });
+    await expect(applyPayment({ invoiceId: 11, amount: 4000000, method: 'VIETQR', ownerId: 1, note: 'Dư 60.000đ, hoàn mặt' }))
+      .resolves.toMatchObject({ duplicate: false });
+    expect(notified().at(-1)).toMatchObject({
+      data: expect.objectContaining({ body: expect.stringContaining('trả dư') }),
+    });
 
     db.invoice.findFirst.mockResolvedValueOnce({ ...draft, status: 'UNPAID' });
     await expect(applyPayment({ invoiceId: 11, amount: 4000000, method: 'CASH', ownerId: 1 })).rejects.toMatchObject({ status: 400 });

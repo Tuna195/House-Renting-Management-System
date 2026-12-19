@@ -11,3 +11,4 @@ venv
 .venv
 docs/
 .vercel
+.local/

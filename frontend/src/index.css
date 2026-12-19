@@ -892,6 +892,62 @@ body {
   font-size: 13px;
 }
 
+.invoice-qr-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.invoice-qr-code-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.invoice-qr-meta {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+@media (max-width: 575px) {
+  .invoice-qr-layout {
+    justify-content: center;
+  }
+
+  .invoice-qr-meta {
+    flex: 1 1 100%;
+  }
+}
+
+.invoice-print-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #374151;
+}
+
+.invoice-print-qr-note {
+  font-size: 10px;
+  color: #4b5563;
+  margin-top: 2px;
+}
+
+.invoice-print-demo-label {
+  color: #9a6400;
+  font-weight: 700;
+}
+
+.invoice-print-tamper-warning {
+  color: #b3261e;
+  font-weight: 600;
+}
+
 .invoice-print-qr-placeholder {
   width: 72px;
   height: 72px;

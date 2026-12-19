@@ -52,6 +52,13 @@ export default function BuildingsPage() {
   const [editing, setEditing] = useState<Building | 'new' | null>(null);
   const { data = [], isLoading, isError, error, refetch } = useQuery({ queryKey: QUERY_KEY, queryFn: buildingsApi.list });
   const pricingBuilding = data.find(({ id }) => id === buildingId) ?? null;
+  const editingBuilding = editing && editing !== 'new' ? editing : null;
+  const editingHasBank = Boolean(editingBuilding?.bankBin && editingBuilding?.bankAccountNo && editingBuilding?.bankAccountName);
+  const openInvoicesQuery = useQuery({
+    queryKey: ['buildings', editingBuilding?.id, 'open-invoices-count'],
+    queryFn: () => buildingsApi.openInvoicesCount(editingBuilding!.id),
+    enabled: Boolean(editingBuilding && editingHasBank),
+  });
 
   function setPricingBuilding(id?: number) {
     setSearch(billingSearch({ buildingId: id }), { replace: true });
@@ -168,7 +175,8 @@ export default function BuildingsPage() {
 
       <BuildingFormModal
         open={editing !== null}
-        initialValues={editing && editing !== 'new' ? editing : undefined}
+        initialValues={editingBuilding ?? undefined}
+        openInvoiceCount={openInvoicesQuery.data?.count ?? 0}
         submitting={saveMutation.isPending}
         onCancel={() => setEditing(null)}
         onSubmit={(values) => saveMutation.mutate(values)}
