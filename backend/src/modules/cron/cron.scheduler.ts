@@ -16,14 +16,14 @@ const SCHEDULES: Record<CronJobName, string> = {
 
 /** Lịch chạy trong tiến trình; chỉ là đầu kích hoạt mỏng, khóa chống chạy trùng nằm ở CronJobRun. */
 export function startScheduler() {
-  if (env.NODE_ENV === 'test' || env.ENABLE_IN_PROCESS_CRON === 'false') return [];
-  const jobs = Object.entries(SCHEDULES).map(([job, pattern]) => new Cron(pattern, { timezone: TIMEZONE, protect: true }, async () => {
+  if (env.NODE_ENV === 'test') return [];
+  const jobs = env.ENABLE_IN_PROCESS_CRON === 'false' ? [] : Object.entries(SCHEDULES).map(([job, pattern]) => new Cron(pattern, { timezone: TIMEZONE, protect: true }, async () => {
     const outcome = await runSystemJob(job as CronJobName, 'SCHEDULED');
     console.log(`[cron] ${job}:`, JSON.stringify(outcome));
   }));
   // Worker outbox mỗi phút: SKIP LOCKED nên nhiều instance cùng chạy vẫn không gửi trùng.
+  if (!hasDeliveryChannels()) return jobs;
   const outbox = new Cron('* * * * *', { protect: true }, async () => {
-    if (!hasDeliveryChannels()) return;
     const outcome = await drainUntilIdle();
     if (outcome.claimed) console.log('[outbox]', JSON.stringify(outcome));
   });

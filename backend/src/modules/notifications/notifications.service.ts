@@ -1,7 +1,8 @@
 import type { NotificationCategory, Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { emitChange } from '../../lib/realtime';
 import { AppError } from '../../utils/app-error';
-import { enqueueDeliveries } from './delivery';
+import { enqueueDeliveries, hasDeliveryChannels } from './delivery';
 import type { RequestMeta } from '../../utils/request-meta';
 import { OPTIONAL_CONSENTS, type ConsentUpdate, type NotificationListQuery } from './notifications.schema';
 
@@ -45,8 +46,16 @@ function toRow(userId: number, data: NotifyInput): Prisma.NotificationCreateMany
  * Gửi thông báo đến một người dùng cụ thể, lưu vào bảng `Notification`.
  */
 export async function notify(userId: number, data: NotifyInput) {
-  const notification = await prisma.notification.create({ data: toRow(userId, data) });
-  await enqueueDeliveries(prisma, [notification]);
+  const input = { data: toRow(userId, data) };
+  const notification = hasDeliveryChannels()
+    ? await prisma.$transaction(async (tx) => {
+      const created = await tx.notification.create(input);
+      await enqueueDeliveries(tx, [created]);
+      return created;
+    })
+    : await prisma.notification.create(input);
+  emitChange([userId], data.category === 'PAYMENT_RECEIVED' ? 'notifications:changed' : 'notification:new');
+  if (data.category === 'MAINTENANCE') emitChange([userId], 'maintenance:changed');
   return notification;
 }
 
@@ -64,6 +73,7 @@ export async function notifyBatch(
   for (let offset = 0; offset < rows.length; offset += NOTIFY_BATCH_SIZE) {
     const chunk = rows.slice(offset, offset + NOTIFY_BATCH_SIZE).map(({ userId, data }) => toRow(userId, data));
     const created = await db.notification.createManyAndReturn({ data: chunk, skipDuplicates: true, select: { id: true, userId: true } });
+    if (db === prisma) emitChange(created.map(({ userId }) => userId), 'notification:new');
     await enqueueDeliveries(db, created);
     count += created.length;
   }
@@ -127,23 +137,27 @@ export async function markAsRead(userId: number, notificationId: number) {
     throw new AppError(404, 'Không tìm thấy thông báo hoặc bạn không có quyền');
   }
 
-  return prisma.notification.update({
+  const updated = await prisma.notification.update({
     where: { id: notificationId },
     data: { readAt: new Date() },
   });
+  emitChange([userId], 'notifications:changed');
+  return updated;
 }
 
 /**
  * Đánh dấu tất cả thông báo của người dùng là đã đọc.
  */
 export async function markAllAsRead(userId: number) {
-  return prisma.notification.updateMany({
+  const updated = await prisma.notification.updateMany({
     where: {
       userId,
       readAt: null,
     },
     data: { readAt: new Date() },
   });
+  if (updated.count) emitChange([userId], 'notifications:changed');
+  return updated;
 }
 
 /** Phiên bản điều khoản xử lý dữ liệu đang áp dụng; đổi điều khoản thì tăng để biết ai đồng ý theo bản nào. */

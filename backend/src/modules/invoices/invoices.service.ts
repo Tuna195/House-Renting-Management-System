@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { AppError } from '../../utils/app-error';
 import { buildInvoiceItems, sumItems } from '../billing/billing';
 import { notifyBatch, type NotifyInput } from '../notifications/notifications.service';
+import { emitChange } from '../../lib/realtime';
 import {
   assertCanApplyPayment, assertCanCancelInvoice, assertCanEditDraft, assertCanIssueInvoice, resolveIssuedStatus, resolvePaymentStatus,
 } from './invoice-state';
@@ -355,6 +356,7 @@ export async function generateInvoices(ownerId: number, input: GenerateInvoicesI
   for (let offset = 0; offset < eligible.length; offset += generationBatchSize) {
     const batch = eligible.slice(offset, offset + generationBatchSize);
     const { created, skipped } = await withWriteRetry(() => createDraftBatch(ownerId, period, batch, actor));
+    if (created) emitChange([ownerId], 'invoice:changed');
     result.created += created;
     result.skipped.push(...skipped);
   }
@@ -395,6 +397,7 @@ function tenantNoticeRows(invoices: TenantNotice[]) {
 
 /** Gửi thông báo best-effort: lỗi thông báo không làm hỏng nghiệp vụ đã commit. */
 async function notifyTenants(invoices: TenantNotice[]) {
+  emitChange(tenantNoticeRows(invoices).map(({ userId }) => userId), 'invoice:changed');
   try {
     await notifyBatch(tenantNoticeRows(invoices));
   } catch (error) {
@@ -416,7 +419,8 @@ const issueBatchSize = 100;
 /** Mỗi request xử lý một lô và ghi tiến độ cùng transaction với hóa đơn và thông báo. */
 export async function advanceInvoiceIssueRun(ownerId: number, { buildingId, period, runId }: InvoiceIssueRunInput) {
   await requireInvoiceBuilding(ownerId, buildingId);
-  return prisma.$transaction(async (tx) => {
+  const recipients: number[] = [];
+  const outcome = await prisma.$transaction(async (tx) => {
     if (!await tx.invoiceIssueRun.findUnique({ where: { id: runId }, select: { id: true } })) {
       await tx.$executeRaw`
         INSERT INTO "InvoiceIssueRun" (id, "buildingId", period, "throughId", total)
@@ -446,7 +450,9 @@ export async function advanceInvoiceIssueRun(ownerId: number, { buildingId, peri
         WHERE id IN (${Prisma.join(ids)})`;
       // issuedAt ghi qua Prisma trong sealInvoices để giữ đúng UTC (DB đặt múi giờ VN).
       await sealIssued(tx, ownerId, drafts, new Date());
-      await notifyBatch(tenantNoticeRows(drafts.map(issuedNotice)), tx);
+      const notices = tenantNoticeRows(drafts.map(issuedNotice));
+      await notifyBatch(notices, tx);
+      recipients.push(...notices.map(({ userId }) => userId));
     }
     const afterId = ids.at(-1) ?? run.afterId;
     return tx.invoiceIssueRun.update({
@@ -455,6 +461,9 @@ export async function advanceInvoiceIssueRun(ownerId: number, { buildingId, peri
       select: { total: true, issued: true, done: true },
     });
   });
+  emitChange(recipients, 'notifications:changed');
+  emitChange([ownerId, ...recipients], 'invoice:changed');
+  return outcome;
 }
 
 const issueFields = {
@@ -494,6 +503,7 @@ export async function updateDraftInvoice(ownerId: number, id: number, { items, d
     await tx.invoiceItem.createMany({ data: items.map((item) => ({ ...item, invoiceId: id })) });
     await appendInvoiceAudit(tx, landlordActor(ownerId), [{ invoiceId: id, action: 'DRAFT_EDITED', payload: { totalAmount, itemCount: items.length } }]);
   });
+  emitChange([ownerId], 'invoice:changed');
   return getInvoice(ownerId, id);
 }
 
@@ -509,6 +519,7 @@ export async function issueInvoice(ownerId: number, id: number) {
     if (!count) throw staleInvoice();
     await sealIssued(tx, ownerId, [invoice], issuedAt);
   });
+  emitChange([ownerId], 'invoice:changed');
   await notifyTenants([issuedNotice(invoice)]);
   return getInvoice(ownerId, id);
 }
@@ -535,12 +546,13 @@ export async function issueBulkInvoices(ownerId: number, { buildingId, period }:
     await sealIssued(tx, ownerId, done, issuedAt);
     return done;
   });
+  if (issued.length) emitChange([ownerId], 'invoice:changed');
   await notifyTenants(issued.map(issuedNotice));
   return { issued: issued.length, invoiceIds: issued.map(({ id }) => id) };
 }
 
 export async function cancelInvoice(ownerId: number, id: number, { note }: CancelInvoiceInput) {
-  const invoice = await findOwnedInvoice(ownerId, id, { status: true, paidAmount: true });
+  const invoice = await findOwnedInvoice(ownerId, id, { status: true, paidAmount: true, contract: tenantUsers });
   assertCanCancelInvoice(invoice);
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.invoice.updateMany({
@@ -550,6 +562,7 @@ export async function cancelInvoice(ownerId: number, id: number, { note }: Cance
     if (!count) throw staleInvoice();
     await appendInvoiceAudit(tx, landlordActor(ownerId), [{ invoiceId: id, action: 'CANCELLED', payload: { from: invoice.status, note: note ?? null } }]);
   });
+  emitChange([ownerId, ...(invoice.contract?.tenants ?? []).flatMap(({ tenant }) => tenant.userId ?? [])], 'invoice:changed');
   return getInvoice(ownerId, id);
 }
 
@@ -565,6 +578,8 @@ export interface ApplyPaymentInput {
   rawPayload?: Prisma.InputJsonValue;
   /** Có khi chủ nhà thao tác; bỏ trống khi gọi từ webhook đã xác thực. */
   ownerId?: number;
+  /** Đối chiếu tài khoản nhận đã niêm phong trong cùng transaction khi gọi qua webhook. */
+  validateReceiver?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
 export interface ApplyPaymentResult {
@@ -588,14 +603,26 @@ async function existingPayment(db: Prisma.TransactionClient, { transactionRef, i
 export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPaymentResult> {
   const { invoiceId, amount, method, ownerId } = input;
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new AppError(400, 'Số tiền thanh toán phải là số nguyên dương');
-  let result: ApplyPaymentResult & { notice?: Parameters<typeof notifyTenants>[0][number] };
+  let result: ApplyPaymentResult & { notice?: Parameters<typeof notifyTenants>[0][number]; recipientOwnerId?: number };
   try {
     result = await prisma.$transaction(async (tx) => {
       const existing = await existingPayment(tx, input);
       if (existing) return { duplicate: true, payment: existing };
+      if (input.validateReceiver) {
+        await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId} FOR UPDATE`;
+        // Đọc lại sau khi lấy khóa để nhận ra webhook cùng giao dịch vừa commit.
+        const previous = await existingPayment(tx, input);
+        if (previous) return { duplicate: true, payment: previous };
+        await input.validateReceiver(tx);
+      }
       const invoice = await tx.invoice.findFirst({
         where: { id: invoiceId, ...(ownerId !== undefined && { contract: { room: ownerRoom(ownerId) } }) },
-        select: { id: true, status: true, period: true, totalAmount: true, paidAmount: true, contract: tenantUsers },
+        select: { id: true, status: true, period: true, totalAmount: true, paidAmount: true,
+          contract: { select: {
+            ...tenantUsers.select,
+            room: { select: { id: true, name: true, building: { select: { id: true, name: true, ownerId: true } } } },
+          } },
+        },
       });
       if (!invoice) throw new AppError(404, 'Không tìm thấy hóa đơn');
       assertCanApplyPayment(invoice);
@@ -633,6 +660,7 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
       return {
         duplicate: false,
         payment,
+        recipientOwnerId: invoice.contract.room.building.ownerId,
         notice: {
           ...invoice,
           category: 'PAYMENT_RECEIVED' as const,
@@ -649,7 +677,11 @@ export async function applyPayment(input: ApplyPaymentInput): Promise<ApplyPayme
     if (!payment) throw error;
     return { duplicate: true, payment };
   }
-  const { notice, ...outcome } = result;
-  if (notice) await notifyTenants([notice]);
+  const { notice, recipientOwnerId, ...outcome } = result;
+  if (notice) {
+    const recipient = ownerId ?? recipientOwnerId;
+    if (recipient !== undefined) emitChange([recipient], 'invoice:paid', { roomName: notice.contract.room.name, amount });
+    await notifyTenants([notice]);
+  }
   return outcome;
 }

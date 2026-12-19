@@ -64,7 +64,10 @@ type SealedInvoice = ReturnType<typeof financialPart> & {
 };
 
 /** sealed được băm; party (tên khách) tách riêng, không băm, để ẩn danh hóa được mà không phá niêm phong. */
-export type IssuedSnapshot = { sealed: SealedInvoice; party: { primaryTenantName: string | null } };
+export type IssuedSnapshot = {
+  sealed: SealedInvoice;
+  party: { primaryTenantId?: number | null; primaryTenantName: string | null };
+};
 
 function normalizeSealedBankAccount(raw: {
   bankBin?: unknown;
@@ -101,7 +104,7 @@ const sealSource = {
           },
         },
       },
-      tenants: { where: { isPrimary: true }, select: { tenant: { select: { fullName: true } } }, orderBy: { tenantId: 'asc' }, take: 1 },
+      tenants: { where: { isPrimary: true }, select: { tenantId: true, tenant: { select: { fullName: true } } }, orderBy: { tenantId: 'asc' }, take: 1 },
     },
   },
 } satisfies Prisma.InvoiceSelect;
@@ -122,7 +125,11 @@ export async function sealInvoices(tx: Prisma.TransactionClient, ids: number[], 
       bankAccount: normalizeSealedBankAccount(contract.room.building),
     };
     const integrityHash = integrityHmac(sealed);
-    const snapshot: IssuedSnapshot = { sealed, party: { primaryTenantName: contract.tenants[0]?.tenant.fullName ?? null } };
+    const primaryTenant = contract.tenants[0];
+    const snapshot: IssuedSnapshot = {
+      sealed,
+      party: { primaryTenantId: primaryTenant?.tenantId ?? null, primaryTenantName: primaryTenant?.tenant.fullName ?? null },
+    };
     await tx.invoice.update({
       where: { id: row.id },
       data: {

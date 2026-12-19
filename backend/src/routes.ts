@@ -8,6 +8,7 @@ import invoiceRoutes from './modules/invoices/invoices.routes';
 import contractRoutes from './modules/contracts/contracts.routes';
 import serviceRoutes from './modules/services/services.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
+import { receiveSePayWebhook } from './modules/invoices/sepay-webhook';
 
 import portalRoutes from './modules/portal/portal.routes';
 import notificationRoutes from './modules/notifications/notifications.routes';
@@ -16,6 +17,7 @@ import { internalCronRoutes, ownerCronRoutes } from './modules/cron/cron.routes'
 
 // Nơi gắn tất cả các module vào /api. Thêm module mới thì thêm 1 dòng ở đây.
 const api = Router();
+api.post('/payments/webhook', receiveSePayWebhook);
 
 api.get('/health', (_req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });

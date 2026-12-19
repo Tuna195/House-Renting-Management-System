@@ -15,7 +15,7 @@ export async function listRooms(ownerId: number, query: ListRoomsQuery) {
     ...(query.status && { status: query.status }),
   };
 
-  const [rooms, overdue] = await Promise.all([
+  const [rooms, overdue, maintenance] = await Promise.all([
     prisma.room.findMany({
       where,
       orderBy: [{ buildingId: 'asc' }, { name: 'asc' }],
@@ -24,7 +24,9 @@ export async function listRooms(ownerId: number, query: ListRoomsQuery) {
         // Người đại diện của hợp đồng đang hiệu lực (dùng cho Sơ đồ phòng và bảng Phòng)
         contracts: {
           where: { status: 'ACTIVE' },
+          orderBy: { id: 'asc' },
           select: {
+            endDate: true,
             tenants: {
               where: { isPrimary: true },
               select: { tenant: { select: { id: true, fullName: true, phone: true } } },
@@ -36,15 +38,33 @@ export async function listRooms(ownerId: number, query: ListRoomsQuery) {
     // Một truy vấn lấy luôn các phòng có hóa đơn quá hạn (kể cả của hợp đồng cũ chưa trả hết)
     prisma.invoice.findMany({
       where: { ...overdueInvoiceWhere(), contract: { room: where } },
-      select: { contract: { select: { roomId: true } } },
+      select: { dueDate: true, totalAmount: true, paidAmount: true, contract: { select: { roomId: true } } },
+    }),
+    prisma.maintenanceRequest.groupBy({
+      by: ['roomId'],
+      where: { room: where, status: 'OPEN' },
+      _count: { _all: true },
     }),
   ]);
 
-  const overdueRoomIds = new Set(overdue.map((i) => i.contract.roomId));
+  const overdueByRoom = new Map<number, { since: Date; balance: number }>();
+  for (const invoice of overdue) {
+    const roomId = invoice.contract.roomId;
+    const amount = invoice.totalAmount - invoice.paidAmount;
+    const prior = overdueByRoom.get(roomId);
+    overdueByRoom.set(roomId, {
+      since: prior && prior.since < invoice.dueDate ? prior.since : invoice.dueDate,
+      balance: (prior?.balance ?? 0) + amount,
+    });
+  }
+  const maintenanceByRoom = new Map(maintenance.map(({ roomId, _count }) => [roomId, _count._all]));
   return rooms.map(({ contracts, ...room }) => ({
     ...room,
     primaryTenant: contracts[0]?.tenants[0]?.tenant ?? null,
-    hasOverdueInvoice: overdueRoomIds.has(room.id),
+    hasOverdueInvoice: overdueByRoom.has(room.id),
+    overdue: overdueByRoom.get(room.id) ?? null,
+    contractEndDate: contracts[0]?.endDate ?? null,
+    openMaintenanceCount: maintenanceByRoom.get(room.id) ?? 0,
   }));
 }
 

@@ -73,7 +73,8 @@ export function InvoiceDetail({ id, overlay }: {
   const { search } = useLocation();
   const invoiceId = Number(id);
   const validId = /^[1-9]\d{0,9}$/.test(id) && invoiceId <= 2_147_483_647;
-  const [dialog, setDialog] = useState<'draft' | 'payment' | null>(null);
+  const [dialog, setDialog] = useState<'draft' | 'payment' | null>(() =>
+    !overlay && new URLSearchParams(search).get('payment') === '1' ? 'payment' : null);
   const { printing, handlePrint } = useInvoicePrint();
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['invoices', 'detail', invoiceId],
@@ -106,6 +107,7 @@ export function InvoiceDetail({ id, overlay }: {
   const returnSearch = listScope.buildingId !== undefined && listScope.period ? search
     : data ? billingSearch({ buildingId: data.building.id, period: data.period }).toString() : '';
   const canCancel = data?.status === 'DRAFT' || (data?.status === 'UNPAID' && data.paidAmount === 0);
+  const canRecord = data?.status === 'UNPAID' || data?.status === 'PARTIAL';
 
   function confirmIssue() {
     if (!data) return;
@@ -130,7 +132,7 @@ export function InvoiceDetail({ id, overlay }: {
   }
 
   const title = data ? `Hóa đơn phòng ${data.room.name}` : 'Chi tiết hóa đơn';
-  const actions = (canCancel || data?.status === 'PARTIAL') && (
+  const actions = (canCancel || canRecord) && (
     <Flex gap={8} wrap role="toolbar" aria-label="Thao tác hóa đơn">
       {data?.status === 'DRAFT' && (
         <>
@@ -138,7 +140,7 @@ export function InvoiceDetail({ id, overlay }: {
           <Button onClick={() => setDialog('draft')}>Chỉnh sửa nháp</Button>
         </>
       )}
-      {(data?.status === 'UNPAID' || data?.status === 'PARTIAL') && (
+      {canRecord && (
         <Button type="primary" onClick={() => setDialog('payment')}>Ghi nhận thanh toán</Button>
       )}
       {canCancel && <Button danger loading={cancel.isPending} onClick={confirmCancel}>Hủy hóa đơn</Button>}
@@ -245,7 +247,7 @@ export function InvoiceDetail({ id, overlay }: {
         <InvoiceDraftModal open={dialog === 'draft'} invoice={data} submitting={updateDraft.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => updateDraft.mutate(input)} />
       )}
-      {data && remaining > 0 && dialog === 'payment' && (
+      {canRecord && remaining > 0 && dialog === 'payment' && (
         <InvoicePaymentModal open={dialog === 'payment'} remaining={remaining} submitting={recordPayment.isPending}
           onCancel={() => setDialog(null)} onSubmit={(input) => recordPayment.mutate(input)} />
       )}

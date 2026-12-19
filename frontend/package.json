@@ -12,13 +12,16 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.0.0",
+    "@fontsource/be-vietnam-pro": "^5.3.1",
     "@tanstack/react-query": "^5.80.0",
     "antd": "^6.0.0",
     "axios": "^1.10.0",
     "dayjs": "^1.11.13",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.0"
+    "react-router-dom": "^7.6.0",
+    "socket.io-client": "^4.8.4",
+    "write-excel-file": "^4.1.20"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
@@ -29,6 +32,9 @@
     "jsdom": "^26.1.0",
     "typescript": "~5.9.2",
     "vite": "^7.0.0",
-    "vitest": "^3.2.7"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^3.2.7",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1"
   }
 }

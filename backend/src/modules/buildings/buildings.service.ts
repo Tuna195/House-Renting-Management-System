@@ -43,7 +43,7 @@ async function findOpenInvoicesMatchingBank(
   db: Partial<Pick<Prisma.TransactionClient, 'invoiceAuditLog'>> & Pick<Prisma.TransactionClient, 'invoice'>,
   ownerId: number,
   buildingId: number,
-  targetBank: SealedBankAccount,
+  targetBank: SealedBankAccount | null,
 ) {
   const candidates = await db.invoice.findMany({
     where: {
@@ -70,8 +70,10 @@ async function findOpenInvoicesMatchingBank(
 
   const matched: typeof candidates = [];
   for (const invoice of candidates) {
-    const effective = (await findLatestPaymentInstruction(invoice.id, db)) ?? extractSealedBankAccount(invoice.issuedSnapshot);
-    if (sameBankAccount(effective, targetBank)) matched.push(invoice);
+    const instruction = await findLatestPaymentInstruction(invoice.id, db);
+    // Khi thiết lập lại, chỉ khôi phục hóa đơn từng bị thu hồi chỉ dẫn.
+    const effective = instruction === undefined ? extractSealedBankAccount(invoice.issuedSnapshot) : instruction;
+    if (targetBank ? sameBankAccount(effective, targetBank) : instruction === null) matched.push(invoice);
   }
   return matched;
 }
@@ -130,7 +132,13 @@ export async function updateBuilding(ownerId: number, id: number, input: UpdateB
   });
   const bankChanged = bankFieldsProvided && !sameBankAccount(oldBank, newBank);
 
-  const where = { id, ownerId };
+  const where = {
+    id,
+    ownerId,
+    ...(bankFieldsProvided && {
+      bankBin: existing.bankBin, bankAccountNo: existing.bankAccountNo, bankAccountName: existing.bankAccountName,
+    }),
+  };
   if (replacementTiers === undefined && !bankChanged) {
     return prisma.building.update({ where, data: rest, include: BUILDING_INCLUDE });
   }
@@ -160,22 +168,28 @@ export async function updateBuilding(ownerId: number, id: number, input: UpdateB
 
     let switched: Awaited<ReturnType<typeof findOpenInvoicesMatchingBank>> = [];
     if (bankChanged) {
-      if (oldAccountStillValid === false && oldBank && newBank) {
+      if (oldBank && (oldAccountStillValid === false || (!newBank && oldAccountStillValid !== true))) {
         switched = await findOpenInvoicesMatchingBank(tx, ownerId, id, oldBank);
-        if (switched.length > 0) {
-          // Chỉ nối thêm dòng nhật ký chỉ dẫn mới; không sửa issuedSnapshot để giữ nguyên tính toàn vẹn.
-          await appendInvoiceAudit(tx, landlordActor(ownerId), switched.map((invoice) => ({
-            invoiceId: invoice.id,
-            action: 'PAYMENT_INSTRUCTION_CHANGED',
-            payload: {
-              bankBin: newBank.bankBin,
-              bankAccountNo: newBank.bankAccountNo,
-              bankAccountName: newBank.bankAccountName,
-              previousBankBin: oldBank.bankBin,
-              previousAccountNoMasked: maskBankAccountNo(oldBank.bankAccountNo),
-            },
-          })));
-        }
+      } else if (!oldBank && newBank) {
+        switched = await findOpenInvoicesMatchingBank(tx, ownerId, id, null);
+      }
+      // Giữ nguyên bản niêm phong. Dòng cuối cùng có thể đổi tài khoản hoặc thu hồi chỉ dẫn.
+      if (switched.length > 0) {
+        const locked = await tx.$queryRaw<{ id: number }[]>`
+          SELECT id FROM "Invoice"
+          WHERE id = ANY(${switched.map(({ id }) => id)}::integer[]) AND status IN ('UNPAID', 'PARTIAL')
+          ORDER BY id FOR UPDATE`;
+        const openIds = new Set(locked.map(({ id }) => id));
+        switched = switched.filter(({ id }) => openIds.has(id));
+        await appendInvoiceAudit(tx, landlordActor(ownerId), switched.map((invoice) => ({
+          invoiceId: invoice.id,
+          action: 'PAYMENT_INSTRUCTION_CHANGED',
+          payload: {
+            ...(newBank ?? { revoked: true }),
+            previousBankBin: oldBank?.bankBin ?? null,
+            previousAccountNoMasked: maskBankAccountNo(oldBank?.bankAccountNo),
+          },
+        })));
       }
 
       await tx.bankAccountAuditLog.create({
@@ -210,13 +224,15 @@ export async function updateBuilding(ownerId: number, id: number, input: UpdateB
         metadata: { buildingId: id, buildingName: updated.name },
       });
 
-      if (affectedInvoices.length > 0 && newBank) {
+      if (affectedInvoices.length > 0) {
         const tenantRows = affectedInvoices.flatMap((invoice) => invoice.contract.tenants.flatMap(({ tenant }) => (
           tenant.userId === null ? [] : [{
             userId: tenant.userId,
             data: {
               title: 'Thông tin chuyển khoản hóa đơn đã thay đổi',
-              body: `Phòng ${invoice.contract.room.name}: vui lòng kiểm tra tài khoản mới ${formatBankSummary(newBank)} trên portal trước khi chuyển.`,
+              body: newBank
+                ? `Phòng ${invoice.contract.room.name}: vui lòng kiểm tra tài khoản mới ${formatBankSummary(newBank)} trên portal trước khi chuyển.`
+                : `Phòng ${invoice.contract.room.name}: tài khoản cũ đã ngừng nhận. Vui lòng liên hệ chủ nhà trước khi chuyển khoản.`,
               link: `/portal/invoices/${invoice.id}`,
               category: 'INVOICE_ISSUED' as const,
               metadata: {

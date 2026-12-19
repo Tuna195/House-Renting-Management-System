@@ -1,14 +1,13 @@
 import { FileTextOutlined, RightOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Empty, Flex, Segmented, Skeleton, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
-import { portalApi } from '../../api/portal';
 import { InvoiceStatusTag } from '../../components/InvoiceStatusTag';
 import type { PortalInvoiceSummary } from '../../types';
 import { formatPeriod, formatVND } from '../../utils/format';
 import { formatInvoiceDate, isInvoiceOverdue } from '../invoices/invoiceDates';
+import { CachedInvoiceAlert, usePortalInvoiceList } from './offlineInvoices';
 
 type InvoiceFilter = 'ALL' | 'UNPAID' | 'PAID';
 
@@ -19,10 +18,8 @@ function needsPayment(invoice: PortalInvoiceSummary) {
 export default function PortalInvoicesPage() {
   const [filter, setFilter] = useState<InvoiceFilter>('ALL');
 
-  const { data = [], isPending, isError, error } = useQuery({
-    queryKey: ['portal', 'invoices'],
-    queryFn: portalApi.listInvoices,
-  });
+  const { data: result, isPending, isError, error } = usePortalInvoiceList();
+  const data = result?.value ?? [];
 
   const filteredInvoices = useMemo(() => {
     if (filter === 'UNPAID') return data.filter(needsPayment);
@@ -34,6 +31,7 @@ export default function PortalInvoicesPage() {
 
   return (
     <Flex vertical gap="middle" style={{ maxWidth: 800, margin: '0 auto', paddingBottom: 24, minWidth: 0 }}>
+      <CachedInvoiceAlert savedAt={result?.savedAt} />
       <Card styles={{ body: { padding: 16 } }}>
         <Flex vertical gap={12}>
           <Flex justify="space-between" align="center" wrap="wrap" gap={8}>

@@ -42,6 +42,7 @@ model User {
   notifications      Notification[]
   pushSubscriptions  PushSubscription[]
   consents           UserConsent[]
+  webhookEvents      WebhookEvent[]
 }
 
 // ----------------------------------------------------------------------------- Tòa nhà, phòng, dịch vụ
@@ -487,6 +488,28 @@ model PushSubscription {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum WebhookEventStatus {
+  APPLIED
+  UNMATCHED
+}
+
+model WebhookEvent {
+  id          Int                @id @default(autoincrement())
+  externalId  String             @unique
+  status      WebhookEventStatus
+  reason      String
+  ownerId     Int?
+  invoiceId   Int?
+  amount      Int
+  paidAt      DateTime
+  paymentCode String?
+  createdAt   DateTime           @default(now())
+
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, status, createdAt])
 }
 
 // ----------------------------------------------------------------------------- Cron Job (docs/specs/cron-job)

@@ -78,7 +78,7 @@ it.each([
 });
 
 it.each([
-  ['', 'buildingId'],
+  ['', 'period'],
   ['?buildingId=1', 'period'],
   ['/01', 'id'],
   ['?buildingId=1e3&period=2026-10', 'buildingId'],
@@ -210,11 +210,11 @@ it('POST /:id/payments ghi nhận và trả 201 với hóa đơn mới nhất', 
   const detail = {
     id: 11, contractId: 5, period: '2026-10', status: 'PARTIAL', totalAmount: 3000000, paidAmount: 1000000,
     dueDate: new Date('2026-11-05T00:00:00+07:00'), payments: [{ id: 90, amount: 1000000, method: 'CASH' }],
-    contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A' } }, tenants: [] },
+    contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A', ownerId: 22 } }, tenants: [] },
   };
   db.$transaction.mockImplementation((transaction) => transaction(db));
   db.invoice.findFirst
-    .mockResolvedValueOnce({ ...detail, status: 'UNPAID', paidAmount: 0, contract: { tenants: [] } })
+    .mockResolvedValueOnce({ ...detail, status: 'UNPAID', paidAmount: 0 })
     .mockResolvedValueOnce(detail);
   db.invoice.updateMany.mockResolvedValue({ count: 1 });
   db.payment.create.mockResolvedValue({ id: 90, invoiceId: 11, amount: 1000000 });
@@ -231,7 +231,7 @@ it('T15: POST /:id/payments nhận VIETQR; chuyển dư không ghi chú trả 40
   const base = {
     id: 11, contractId: 5, period: '2026-10', status: 'UNPAID', totalAmount: 3000000, paidAmount: 0,
     dueDate: new Date('2026-11-05T00:00:00+07:00'), paymentCode: 'HD2610K7M4P9X', issuedSnapshot: null,
-    payments: [], contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A' } }, tenants: [] },
+    payments: [], contract: { room: { id: 1, name: 'P101', building: { id: 1, name: 'Nhà A', ownerId: 22 } }, tenants: [] },
   };
   db.$transaction.mockImplementation((transaction) => transaction(db));
 
@@ -245,7 +245,7 @@ it('T15: POST /:id/payments nhận VIETQR; chuyển dư không ghi chú trả 40
   expect(cashOver.status).toBe(400);
 
   db.invoice.findFirst
-    .mockResolvedValueOnce({ ...base, contract: { tenants: [] } })
+    .mockResolvedValueOnce(base)
     .mockResolvedValueOnce({ ...base, status: 'PAID', paidAmount: 3050000 });
   db.invoice.updateMany.mockResolvedValue({ count: 1 });
   db.payment.create.mockResolvedValue({ id: 91, invoiceId: 11, amount: 3050000 });

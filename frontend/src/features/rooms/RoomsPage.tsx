@@ -1,12 +1,9 @@
-// Trang Phòng — làm theo mẫu BuildingsPage, thêm phần lọc theo tòa nhà và trạng thái.
-// queryKey có kèm bộ lọc (['rooms', buildingId, status]) → đổi bộ lọc là tự gọi lại API,
-// còn invalidateQueries(['rooms']) làm mới MỌI danh sách phòng đã cache.
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, BarsOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, Popconfirm, Select, Space, Table, Tag } from 'antd';
+import { Alert, App, Button, Card, Empty, Input, Popconfirm, Segmented, Select, Skeleton, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { roomsApi } from '../../api/rooms';
@@ -16,14 +13,25 @@ import { formatVND } from '../../utils/format';
 import { ROOM_STATUS, ROOM_STATUS_OPTIONS } from '../../utils/status';
 import { compareNumber, compareText, matchesKeyword } from '../../utils/table';
 import { RoomFormModal, type RoomFormValues } from './RoomFormModal';
+import { RoomMap, RoomMapLegend } from './RoomMap';
+import { billingSearch } from '../../utils/billingSearch';
+
+export function RoomMapRedirect() {
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  params.delete('view');
+  return <Navigate replace to={{ pathname: '/rooms', search: params.toString(), hash }} />;
+}
 
 export default function RoomsPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
 
-  // Bộ lọc: undefined = tất cả
-  const [buildingId, setBuildingId] = useState<number>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get('view') === 'list' ? 'list' : 'map';
+  const roomListSearch = searchParams.toString();
   const [status, setStatus] = useState<RoomStatus>();
+  const roomStatus = view === 'list' ? status : undefined;
   // Tìm theo tên phòng / người đại diện — lọc ngay trên trình duyệt (số phòng của một chủ nhà không nhiều)
   const [keyword, setKeyword] = useState('');
 
@@ -38,6 +46,11 @@ export default function RoomsPage() {
     error: buildingsError,
     refetch: refetchBuildings,
   } = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
+  const requestedBuilding = Number(searchParams.get('buildingId'));
+  const buildingId = buildings.find(({ id }) => id === requestedBuilding)?.id
+    ?? (view === 'map' ? buildings[0]?.id : undefined);
+  const building = buildings.find(({ id }) => id === buildingId);
+  const canFetchRooms = !loadingBuildings && !isBuildingsError && buildings.length > 0 && (view === 'list' || buildingId !== undefined);
   const {
     data = [],
     isLoading,
@@ -45,8 +58,9 @@ export default function RoomsPage() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['rooms', buildingId, status],
-    queryFn: () => roomsApi.list({ buildingId, status }),
+    queryKey: ['rooms', buildingId, roomStatus],
+    queryFn: () => roomsApi.list({ buildingId, status: roomStatus }),
+    enabled: canFetchRooms,
   });
   const filtered = useMemo(
     () => data.filter((r) => matchesKeyword(keyword, r.name, r.primaryTenant?.fullName, r.primaryTenant?.phone)),
@@ -94,7 +108,7 @@ export default function RoomsPage() {
       // Bấm tên phòng → trang chi tiết. Đang xem tất cả tòa nhà thì hiện thêm tên tòa nhà cho dễ phân biệt
       render: (name: string, r) => (
         <>
-          <Link to={`/rooms/${r.id}`}>
+          <Link to={`/rooms/${r.id}`} state={{ roomListSearch }}>
             <b>{name}</b>
           </Link>
           {!buildingId && r.building && (
@@ -164,7 +178,7 @@ export default function RoomsPage() {
       align: 'right',
       render: (_, r) => (
         <Space>
-          <Button icon={<EditOutlined />} onClick={() => setEditing(r)} />
+          <Button aria-label={`Sửa phòng ${r.name}`} icon={<EditOutlined />} onClick={() => setEditing(r)} />
           <Popconfirm
             title={`Xóa phòng "${r.name}"?`}
             okText="Xóa"
@@ -172,7 +186,7 @@ export default function RoomsPage() {
             okButtonProps={{ danger: true }}
             onConfirm={() => deleteMutation.mutate(r.id)}
           >
-            <Button danger icon={<DeleteOutlined />} />
+            <Button danger aria-label={`Xóa phòng ${r.name}`} icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
       ),
@@ -181,47 +195,80 @@ export default function RoomsPage() {
 
   return (
     <div className="page-stack">
-      <PageHeading title="Phòng" description="Quản lý phòng theo tòa nhà, xem giá thuê và phòng nào đang trống." />
-      <Card
-        title="Phòng"
-        extra={
-          <Space wrap>
-            <Input.Search
-              allowClear
-              placeholder="Tìm phòng hoặc người đại diện"
-              style={{ width: 240 }}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
-            <Select
-              allowClear
-              placeholder="Tất cả tòa nhà"
-              style={{ minWidth: 180 }}
-              value={buildingId}
-              onChange={setBuildingId}
-              options={buildings.map((b) => ({ value: b.id, label: b.name }))}
-            />
-            <Select
-              allowClear
-              placeholder="Mọi trạng thái"
-              style={{ minWidth: 140 }}
-              value={status}
-              onChange={setStatus}
-              options={ROOM_STATUS_OPTIONS}
-            />
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => setEditing('new')}
-              disabled={buildings.length === 0}
-              title={buildings.length === 0 ? 'Hãy tạo tòa nhà trước' : undefined}
-            >
-              Thêm phòng
-            </Button>
-          </Space>
-        }
-      >
-        {(isError || isBuildingsError) && (
+      <PageHeading title="Phòng" description={building
+        ? `${building.name} · ${building.address} · Điện ${(building.electricityTiers?.length ?? 0) > 1 ? 'theo bậc' : `${formatVND(building.electricityPrice)}/kWh`} · Nước ${formatVND(building.waterPrice)}/${building.waterBillingType === 'PER_M3' ? 'm³' : 'người'} · Hạn đóng ngày ${building.invoiceDueDay}`
+        : undefined}>
+        {building && <Link className="page-action-link"
+          to={{ pathname: '/buildings', search: billingSearch({ buildingId }).toString() }}>
+          Cài đặt tòa nhà
+        </Link>}
+        <Button
+          type="primary"
+          icon={<PlusOutlined aria-hidden />}
+          onClick={() => setEditing('new')}
+          disabled={buildings.length === 0}
+          title={buildings.length === 0 ? 'Hãy tạo tòa nhà trước' : undefined}
+        >
+          Thêm phòng
+        </Button>
+      </PageHeading>
+      <div className="rooms-toolbar">
+          <Select
+            aria-label="Tòa nhà"
+            allowClear={view === 'list'}
+            placeholder={view === 'list' ? 'Tất cả tòa nhà' : 'Chọn tòa nhà'}
+            loading={loadingBuildings}
+            value={buildingId}
+            onChange={(id: number | undefined) => setSearchParams((current) => {
+              const params = new URLSearchParams(current);
+              if (id === undefined) params.delete('buildingId');
+              else params.set('buildingId', String(id));
+              return params;
+            })}
+            options={buildings.map(({ id, name, _count }) => ({ value: id, label: _count ? `${name} (${_count.rooms} phòng)` : name }))}
+            className="rooms-building-select"
+          />
+          <Segmented
+            aria-label="Cách xem phòng"
+            value={view}
+            options={[
+              { value: 'map', label: 'Sơ đồ', icon: <AppstoreOutlined aria-hidden /> },
+              { value: 'list', label: 'Danh sách', icon: <BarsOutlined aria-hidden /> },
+            ]}
+            onChange={(nextView) => setSearchParams((current) => {
+              const params = new URLSearchParams(current);
+              if (nextView === 'list') {
+                params.set('view', 'list');
+                if (buildingId !== undefined) params.set('buildingId', String(buildingId));
+              } else {
+                params.delete('view');
+              }
+              return params;
+            })}
+          />
+          <Input
+            allowClear
+            aria-label="Tìm phòng hoặc khách thuê"
+            placeholder="Tìm phòng hoặc khách thuê"
+            className="rooms-search"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+          />
+          {view === 'list' ? (
+            <Space wrap className="rooms-list-filters">
+              <Select
+                allowClear
+                aria-label="Trạng thái phòng"
+                placeholder="Mọi trạng thái"
+                style={{ minWidth: 140 }}
+                value={status}
+                onChange={setStatus}
+                options={ROOM_STATUS_OPTIONS}
+              />
+            </Space>
+          ) : data.length > 0 ? <RoomMapLegend rooms={data} /> : null}
+        </div>
+        {isError || isBuildingsError ? (
           <Alert
             type="error"
             showIcon
@@ -230,37 +277,44 @@ export default function RoomsPage() {
               <Button
                 size="small"
                 onClick={() => {
-                  void refetch();
-                  void refetchBuildings();
+                  if (isBuildingsError) void refetchBuildings();
+                  else void refetch();
                 }}
               >
                 Thử lại
               </Button>
             }
-            style={{ marginBottom: 16 }}
           />
+        ) : loadingBuildings || isLoading ? (
+          <Skeleton active paragraph={{ rows: 5 }} />
+        ) : !buildings.length ? (
+          <Empty description="Chưa có tòa nhà nào.">
+            <Link className="page-action-link page-action-link--primary" to="/buildings">Thêm tòa nhà</Link>
+          </Empty>
+        ) : view === 'map' ? (
+          filtered.length ? <RoomMap rooms={filtered} roomListSearch={roomListSearch} /> : (
+            <Card><Empty description={keyword ? 'Không tìm thấy phòng phù hợp.' : 'Tòa nhà này chưa có phòng nào.'}>
+              {!keyword && <Button type="primary" onClick={() => setEditing('new')}>Thêm phòng</Button>}
+            </Empty></Card>
+          )
+        ) : (
+          <Card className="ledger-room-list"><Table
+            rowKey="id"
+            columns={columns}
+            dataSource={filtered}
+            scroll={{ x: 900 }}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={keyword || buildingId || status
+                    ? 'Không tìm thấy phòng nào khớp với bộ lọc hiện tại'
+                    : 'Chưa có phòng nào. Bấm Thêm phòng để bắt đầu.'}
+                />
+              ),
+            }}
+          /></Card>
         )}
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={filtered}
-          loading={isLoading || loadingBuildings}
-          scroll={{ x: 900 }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  buildings.length === 0
-                    ? 'Chưa có tòa nhà nào. Hãy tạo tòa nhà trước khi thêm phòng.'
-                    : keyword || buildingId || status
-                      ? `Không tìm thấy phòng nào khớp với bộ lọc hiện tại`
-                      : 'Chưa có phòng nào. Bấm Thêm phòng để bắt đầu.'
-                }
-              />
-            ),
-          }}
-        />
 
         <RoomFormModal
           open={editing !== null}
@@ -271,7 +325,6 @@ export default function RoomsPage() {
           onCancel={() => setEditing(null)}
           onSubmit={(values) => saveMutation.mutate(values)}
         />
-      </Card>
     </div>
   );
 }

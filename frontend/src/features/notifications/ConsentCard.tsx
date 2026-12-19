@@ -5,7 +5,7 @@ import { notificationsApi } from '../../api/notifications';
 import type { ConsentPurpose } from '../../types';
 
 const PURPOSES: { purpose: ConsentPurpose; label: string; description: string }[] = [
-  { purpose: 'WEB_PUSH_REMINDER', label: 'Thông báo trình duyệt', description: 'Nhắc hạn đóng tiền hiện trên màn hình khi không mở ứng dụng.' },
+  { purpose: 'WEB_PUSH_REMINDER', label: 'Cho phép Web Push', description: 'Bật trên từng thiết bị ở mục trên. Tắt tại đây để ngừng Web Push trên mọi thiết bị.' },
   { purpose: 'EMAIL_REMINDER', label: 'Email', description: 'Nhắc hạn đóng tiền gửi vào hộp thư.' },
 ];
 

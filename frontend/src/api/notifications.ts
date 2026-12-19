@@ -15,6 +15,9 @@ export const notificationsApi = {
   },
 
   consents: async (): Promise<UserConsent[]> => (await api.get<UserConsent[]>('/notifications/consents')).data,
+  pushConfig: async () => (await api.get<{ publicKey: string | null }>('/notifications/push')).data,
+  subscribePush: (data: PushSubscriptionJSON) => api.put('/notifications/push/subscription', data),
+  unsubscribePush: (endpoint: string) => api.delete('/notifications/push/subscription', { data: { endpoint } }),
 
   setConsent: async (purpose: ConsentPurpose, granted: boolean): Promise<UserConsent[]> =>
     (await api.put<UserConsent[]>('/notifications/consents', { purpose, granted })).data,

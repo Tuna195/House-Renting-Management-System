@@ -1,5 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvoiceDemo, deleteInvoiceDemo, DEMO_PASSWORD, DEMO_PERIOD, type InvoiceDemo } from '../../../prisma/invoice-demo-fixture';
@@ -94,6 +96,7 @@ describe.skipIf(!testUrl)('Bảo vệ dữ liệu cá nhân với PostgreSQL th�
     const revenueBefore = await revenue();
     const before = await db.invoice.findUniqueOrThrow({ where: { id: invoice.id }, include: { items: true } });
 
+    expect((await call('PATCH', `/tenants/${tenant.id}`, owner, { fullName: 'Tên mới sau khi phát hành' })).status).toBe(200);
     expect((await call('POST', `/tenants/${tenant.id}/anonymize`, otherOwner)).status).toBe(404);
     const anonymized = await call('POST', `/tenants/${tenant.id}/anonymize`, owner);
     expect(anonymized.body).toMatchObject({
@@ -114,6 +117,21 @@ describe.skipIf(!testUrl)('Bảo vệ dữ liệu cá nhân với PostgreSQL th�
     expect((await call('GET', '/portal/invoices', tenantUser)).body).toEqual([]);
     expect((await call('POST', '/auth/login', null, { email: tenantUser.email, password: DEMO_PASSWORD })).status).toBe(401);
     expect((await call('POST', `/tenants/${tenant.id}/anonymize`, owner)).status).toBe(409);
+  });
+
+  it('ẩn tên cũ trong bản niêm phong chưa có ID khi khách vẫn là người đại diện', async () => {
+    const { owner, tenant, building, p101 } = demo!;
+    await invoices.generateInvoices(owner.id, { scope: 'BUILDING', buildingId: building.id, period: DEMO_PERIOD });
+    const invoice = await db.invoice.findFirstOrThrow({ where: { contractId: p101.id, period: DEMO_PERIOD } });
+    await invoices.issueInvoice(owner.id, invoice.id);
+    await db.$executeRaw`UPDATE "Invoice" SET "issuedSnapshot" = "issuedSnapshot" #- '{party,primaryTenantId}' WHERE id = ${invoice.id}`;
+    await invoices.applyPayment({ invoiceId: invoice.id, ownerId: owner.id, method: 'CASH', amount: invoice.totalAmount });
+    expect((await call('PATCH', `/tenants/${tenant.id}`, owner, { fullName: 'Tên mới của khách' })).status).toBe(200);
+    expect((await call('POST', `/tenants/${tenant.id}/anonymize`, owner)).status).toBe(200);
+    expect(await invoices.getInvoice(owner.id, invoice.id)).toMatchObject({
+      primaryTenant: { fullName: `Khách đã ẩn danh #T${tenant.id}` },
+      integrity: { status: 'VALID' },
+    });
   });
 
   it('C4: rút đồng ý Web Push thì không xếp hàng tin mới và hủy tin đang chờ; trong app vẫn nhận', async () => {
@@ -154,7 +172,8 @@ describe.skipIf(!testUrl)('Bảo vệ dữ liệu cá nhân với PostgreSQL th�
   });
 
   it('C5: bật REQUIRE_VN_DATA_RESIDENCY thì chặn khởi động khi DB nằm ngoài Việt Nam; bản demo không chặn', () => {
-    const run = (extra: Record<string, string>, code = "import('./src/config/env.ts')") => spawnSync('npx', ['tsx', '-e', code], {
+    const tsx = createRequire(resolve('package.json')).resolve('tsx/cli');
+    const run = (extra: Record<string, string>, code = "import('./src/config/env.ts')") => spawnSync(process.execPath, [tsx, '-e', code], {
       encoding: 'utf8',
       env: { ...process.env, NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(32), ...extra },
     });

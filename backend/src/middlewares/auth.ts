@@ -25,6 +25,17 @@ export function signToken(user: AuthUser): string {
   });
 }
 
+export function verifySession(token: string) {
+  const payload = jwt.verify(token, env.JWT_SECRET);
+  if (typeof payload === 'string') throw new Error('Token không hợp lệ');
+  const id = Number(payload.sub);
+  const { role, exp } = payload;
+  if (!Number.isSafeInteger(id) || id <= 0 || (role !== 'LANDLORD' && role !== 'TENANT') || !exp) {
+    throw new Error('Phiên đăng nhập không hợp lệ');
+  }
+  return { user: { id, role } satisfies AuthUser, expiresAt: exp * 1000 };
+}
+
 // Bắt buộc đăng nhập. Client gửi header:  Authorization: Bearer <token>
 export const requireAuth: RequestHandler = (req, _res, next) => {
   const header = req.headers.authorization;
@@ -33,8 +44,7 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   }
 
   try {
-    const payload = jwt.verify(header.slice(7), env.JWT_SECRET) as jwt.JwtPayload & { role: Role };
-    req.user = { id: Number(payload.sub), role: payload.role };
+    req.user = verifySession(header.slice(7)).user;
     next();
   } catch {
     next(new AppError(401, 'Phiên đăng nhập hết hạn, vui lòng đăng nhập lại'));

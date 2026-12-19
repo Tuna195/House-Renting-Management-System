@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { clearPrivateCache } from '../pwa/private-cache';
+import { clearPushDevice } from '../pwa/push-device';
 
 export const TOKEN_KEY = 'token';
 
@@ -17,13 +19,19 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && localStorage.getItem(TOKEN_KEY)) {
+    const activeToken = localStorage.getItem(TOKEN_KEY);
+    if (error.response?.status === 401 && activeToken && error.config?.headers?.Authorization === `Bearer ${activeToken}`) {
       localStorage.removeItem(TOKEN_KEY);
+      clearPrivateCache();
+      void clearPushDevice().catch(() => undefined);
       window.location.href = '/login';
     }
     return Promise.reject(error);
   },
 );
+
+export const isNetworkError = (error: unknown) =>
+  axios.isAxiosError(error) && !error.response && ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '');
 
 // Lấy câu thông báo lỗi tiếng Việt từ backend để hiển thị
 export function getErrorMessage(error: unknown): string {

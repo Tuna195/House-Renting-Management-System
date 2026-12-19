@@ -4,12 +4,13 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { dashboardApi } from '../api/dashboard';
+import { buildingsApi } from '../api/buildings';
 import type { DashboardSummary } from '../types';
 import { formatVND } from '../utils/format';
 import DashboardPage from './DashboardPage';
 
-vi.mock('../api/dashboard', () => ({ dashboardApi: { summary: vi.fn() } }));
-vi.mock('../features/auth/AuthContext', () => ({ useAuth: () => ({ user: { fullName: 'Nguyễn Văn Chủ' } }) }));
+vi.mock('../api/dashboard', () => ({ dashboardApi: { summary: vi.fn(), revenue: vi.fn(async () => []) } }));
+vi.mock('../api/buildings', () => ({ buildingsApi: { list: vi.fn() } }));
 
 const moneyText = (amount: number) => formatVND(amount).replace(/\s/g, ' ');
 
@@ -18,8 +19,11 @@ const summary: DashboardSummary = {
   collectedThisMonth: 1_000_000,
   outstanding: 2_670_000,
   overdueCount: 1,
+  overdueBalance: 2_670_000,
   openMaintenanceCount: 2,
   expiringContractsCount: 1,
+  expiringContracts: [{ id: 2, endDate: '2026-12-31T17:00:00Z', roomName: 'P101', tenantName: 'Trần Thị Thuê' }],
+  billing: { period: '2026-11', deadline: '2026-11-30T17:00:00Z', readings: 1, generated: 1, issued: 1, paid: 0 },
   overdueInvoices: [
     {
       id: 11,
@@ -56,6 +60,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  vi.mocked(buildingsApi.list).mockResolvedValue([]);
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -78,15 +83,17 @@ it('hiện số liệu thật, hóa đơn quá hạn (link sang chi tiết) và 
   vi.mocked(dashboardApi.summary).mockResolvedValue(summary);
   renderPage();
 
-  expect(await screen.findByText('17%')).toBeDefined();
-  expect(screen.getByText('1/6 phòng đang thuê · 4 trống · 1 sửa chữa')).toBeDefined();
+  expect(await screen.findByText('1/6 phòng')).toBeDefined();
+  expect(screen.getByRole('heading', { name: 'Thu tiền kỳ tháng 11' })).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Xem hợp đồng' }).getAttribute('href')).toBe('/contracts/2');
+  expect(screen.getByText('4 trống · 1 đang sửa')).toBeDefined();
   expect(screen.getByText(moneyText(1_000_000))).toBeDefined();
-  expect(screen.getAllByText(moneyText(2_670_000))).toHaveLength(2); // ô "Còn phải thu" + dòng hóa đơn
-  expect(screen.getByText('1 hóa đơn quá hạn')).toBeDefined();
+  expect(screen.getAllByText(moneyText(2_670_000))).toHaveLength(3); // số liệu, dòng hóa đơn và tổng bảng
+  expect(screen.getByText(/^1 hóa đơn · lâu nhất/)).toBeDefined();
 
-  const invoiceLink = screen.getByRole('link', { name: 'P101 · Tháng 10/2026' });
-  expect(invoiceLink.getAttribute('href')).toBe('/invoices/11');
-  expect(screen.getByText('Hạn đóng: 05/11/2026', { exact: false })).toBeDefined();
+  const invoiceLink = screen.getByRole('link', { name: 'Ghi thu P101 · Tháng 10/2026' });
+  expect(invoiceLink.getAttribute('href')).toBe('/invoices/11?payment=1');
+  expect(screen.getByRole('columnheader', { name: 'Trễ hạn' })).toBeDefined();
   expect(screen.getByText('Vòi nước bị rò')).toBeDefined();
   expect(screen.getByText('Chờ tiếp nhận')).toBeDefined();
 });
@@ -105,7 +112,7 @@ it('chưa có phòng nào → hiện hướng dẫn bắt đầu của trang T�
 });
 
 it('không có hóa đơn quá hạn → hiện trạng thái rỗng', async () => {
-  vi.mocked(dashboardApi.summary).mockResolvedValue({ ...summary, overdueCount: 0, overdueInvoices: [] });
+  vi.mocked(dashboardApi.summary).mockResolvedValue({ ...summary, overdueCount: 0, overdueBalance: 0, overdueInvoices: [] });
   renderPage();
 
   expect(await screen.findByText('Không có hóa đơn quá hạn', { selector: '.ant-empty-description' })).toBeDefined();

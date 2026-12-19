@@ -10,7 +10,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'Chưa khai báo DATABASE_URL'),
   JWT_SECRET: z.string().min(16, 'JWT_SECRET phải dài ít nhất 16 ký tự'),
   JWT_EXPIRES_IN: z.string().default('7d'),
-  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173,http://localhost:4173'),
   // Bật lịch chạy trong tiến trình (01:00 ngày 1-5 giờ VN). Nhiều instance hoặc có cron ngoài thì đặt false.
   ENABLE_IN_PROCESS_CRON: z.enum(['true', 'false']).optional(),
   // Khóa ký HMAC cho POST /api/internal/cron/:jobName. Bỏ trống thì endpoint nội bộ bị tắt.
@@ -31,7 +31,19 @@ const envSchema = z.object({
   VIETQR_MODE: z.enum(['demo', 'live']).default('demo'),
   // Danh sách tài khoản được phép sinh QR ở chế độ demo, dạng "BIN:STK,BIN:STK" (không commit số thật).
   VIETQR_DEMO_ACCOUNTS: z.string().optional(),
+  SEPAY_WEBHOOK_SECRET: z.string().min(32).optional(),
+  SEPAY_ACCOUNT_OWNERS: z.string().regex(/^\d{6}:\d{5,24}=\d+(\s*,\s*\d{6}:\d{5,24}=\d+)*$/).optional(),
+  VAPID_SUBJECT: z.string().regex(/^(mailto:.+@.+|https:\/\/.+)$/).optional(),
+  VAPID_PUBLIC_KEY: z.string().regex(/^[A-Za-z0-9_-]{87}$/).optional(),
+  VAPID_PRIVATE_KEY: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
 }).superRefine((value, ctx) => {
+  const vapid = [value.VAPID_SUBJECT, value.VAPID_PUBLIC_KEY, value.VAPID_PRIVATE_KEY];
+  if (vapid.some(Boolean) && !vapid.every(Boolean)) {
+    ctx.addIssue({ code: 'custom', path: ['VAPID_PUBLIC_KEY'], message: 'Khai báo đủ cả ba biến VAPID' });
+  }
+  if (value.SEPAY_WEBHOOK_SECRET && value.VIETQR_MODE === 'live' && !value.SEPAY_ACCOUNT_OWNERS) {
+    ctx.addIssue({ code: 'custom', path: ['SEPAY_ACCOUNT_OWNERS'], message: 'Chỉ định chủ nhà ứng với tài khoản SePay đã xác minh ở chế độ live' });
+  }
   if (value.NODE_ENV !== 'production' || value.REQUIRE_VN_DATA_RESIDENCY !== 'true') return;
   const fail = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   if (value.DATA_REGION !== 'VN') fail('DATA_REGION', 'Production phải đặt DATA_REGION=VN');
