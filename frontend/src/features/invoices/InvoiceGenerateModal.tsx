@@ -27,7 +27,8 @@ export const ISSUE_TITLES: Record<InvoiceIssueCode, string> = {
   WATER_NOT_PER_M3: 'Tiền nước chưa tính theo số khối (m³)',
   INVALID_DUE_DAY: 'Ngày hạn đóng tiền chưa hợp lệ',
   NO_CONTRACT: 'Phòng trống (chưa cho thuê)',
-  MULTIPLE_CONTRACTS: 'Phòng có nhiều hợp đồng trùng tháng',
+  MULTIPLE_CONTRACTS: 'Đổi khách giữa tháng, thiếu chỉ số bàn giao',
+  // Mã cũ: nay khách vào/trả phòng giữa tháng được tính theo ngày, chỉ còn trong lịch sử lượt chạy tự động.
   PARTIAL_PERIOD: 'Khách vào hoặc trả phòng giữa tháng',
   MISSING_READING: 'Chưa ghi số điện, nước tháng này',
   ALREADY_EXISTS: 'Đã có hóa đơn tháng này',
@@ -42,8 +43,8 @@ const ISSUE_FIXES: Record<InvoiceIssueCode, { hint: string; action: string; to: 
   INVALID_DUE_DAY: { hint: 'Chọn ngày hạn đóng tiền từ ngày 1 đến ngày 28.', action: 'Sửa tòa nhà', to: () => '/buildings' },
   NO_CONTRACT: { hint: 'Phòng không có người thuê sẽ tự bỏ qua. Nếu thực tế đang có khách ở, hãy tạo hợp đồng.', action: 'Tạo hợp đồng', to: () => '/contracts' },
   MULTIPLE_CONTRACTS: {
-    hint: 'Kiểm tra lại các hợp đồng trùng thời gian và kết thúc hợp đồng cũ.', action: 'Xem phòng',
-    to: (issue) => (issue.room ? `/rooms/${issue.room.id}` : '/rooms'),
+    hint: 'Ghi chỉ số điện nước lúc trả phòng (khách cũ, khi kết thúc hợp đồng) và lúc nhận phòng (khách mới, trong hợp đồng) để tách tiền cho từng người.',
+    action: 'Xem hợp đồng', to: contract,
   },
   PARTIAL_PERIOD: { hint: 'Kiểm tra lại ngày bắt đầu và kết thúc của hợp đồng.', action: 'Xem hợp đồng', to: contract },
   MISSING_READING: { hint: 'Ghi chỉ số điện, nước của tháng này rồi quay lại tạo hóa đơn.', action: 'Ghi số điện nước', to: readings },
@@ -100,7 +101,7 @@ function IssueTable({ input, code, onNavigate }: { input: InvoiceGenerationInput
   ];
   if (issues.isError) return <Alert type="error" title={getErrorMessage(issues.error)} />;
   return (
-    <Table rowKey={(issue) => `${issue.code}-${issue.building.id}-${issue.room?.id ?? ''}`} size="small" tableLayout="fixed"
+    <Table rowKey={(issue) => `${issue.code}-${issue.building.id}-${issue.room?.id ?? ''}-${issue.contractId ?? ''}`} size="small" tableLayout="fixed"
       columns={columns} dataSource={issues.data?.rows ?? []} loading={issues.isFetching}
       pagination={{ current: page, total: issues.data?.total, pageSize: 10, hideOnSinglePage: true, onChange: setPage }} />
   );
@@ -114,7 +115,7 @@ function ReadyTable({ input }: { input: InvoiceGenerationInput }) {
   });
   if (ready.isError) return <Alert type="error" title={getErrorMessage(ready.error)} />;
   return (
-    <Table rowKey={({ room }) => room.id} size="small" tableLayout="fixed"
+    <Table rowKey={({ contractId }) => contractId} size="small" tableLayout="fixed"
       loading={ready.isFetching} dataSource={ready.data?.rows ?? []}
       pagination={{ current: page, total: ready.data?.total, pageSize: 10, hideOnSinglePage: true, onChange: setPage }}
       columns={[
@@ -295,7 +296,7 @@ export function InvoiceGenerateModal({ period: initialPeriod, buildingId: initia
         <div className="page-stack">
           <div className="field-row">
             <div>
-              <label htmlFor="generate-period">Kỳ hóa đơn</label>
+              <label className="required-label" htmlFor="generate-period">Kỳ hóa đơn</label>
               <DatePicker
                 id="generate-period"
                 picker="month"

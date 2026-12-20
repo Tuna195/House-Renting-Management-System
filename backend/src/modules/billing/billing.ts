@@ -105,8 +105,10 @@ export interface BuildInvoiceInput {
     services: readonly { name: string; price: number }[];
   };
   period: string;
-  /** Số ngày đã được xác nhận; không suy ra quy tắc tính ngày vào/ra. */
+  /** Số ngày ở thực tế trong kỳ (tính cả ngày vào và ngày trả phòng). */
   daysStayed: number;
+  /** Tháng lẻ: ngày đầu và ngày cuối ở trong kỳ dạng DD/MM, chỉ để ghi vào mô tả dòng tiền phòng. */
+  stayRange?: { from: string; to: string };
   reading: { period: string; electricStart: number; electricEnd: number; waterStart: number; waterEnd: number };
   /** Một lần thay công tơ điện trong kỳ; ngày địa phương YYYY-MM-DD. */
   electricReplacement?: { date: string; oldEnd: number; newStart: number };
@@ -160,7 +162,9 @@ export function buildInvoiceItems(input: BuildInvoiceInput): InvoiceItemInput[] 
   const waterAmount = calculateWater('PER_M3', { m3: water, occupants: 0, price: input.waterPrice });
   const items: InvoiceItemInput[] = [
     {
-      type: 'RENT', description: `Tiền phòng ${period}: ${input.daysStayed}/${daysInMonth} ngày`,
+      type: 'RENT',
+      description: `Tiền phòng ${period}: ${input.daysStayed}/${daysInMonth} ngày`
+        + (input.stayRange ? ` (ở từ ${input.stayRange.from} đến ${input.stayRange.to})` : ''),
       quantity: input.daysStayed / daysInMonth, unitPrice: contract.rentPrice, amount: rent,
     },
     // Điện lũy tiến là một gói tính theo bảng bậc; không tạo đơn giá bình quân bị làm tròn.

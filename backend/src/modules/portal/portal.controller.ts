@@ -3,6 +3,7 @@ import { currentUser } from '../../middlewares/auth';
 import { validationError } from '../../utils/api-errors';
 import { portalInvoiceParamsSchema } from './portal.schema';
 import * as service from './portal.service';
+import { contractHistory } from '../contracts/contracts.service';
 
 export async function getMe(req: Request, res: Response) {
   const user = currentUser(req);
@@ -50,3 +51,9 @@ export async function getActiveContract(req: Request, res: Response) {
   res.json(contract);
 }
 
+
+// Nhật ký thay đổi hợp đồng đang hiệu lực của khách: khách xem được ai sửa gì, khi nào, lý do gì.
+export async function getContractHistory(req: Request, res: Response) {
+  const contract = await service.findActiveContractOfUser(currentUser(req).id);
+  res.json(contract ? await contractHistory(contract.id) : []);
+}

@@ -173,7 +173,7 @@ body {
   min-width: 0;
 }
 
-/* Ô số liệu của Tổng quan có thêm dòng mô tả (thanh lấp đầy, số hóa đơn quá hạn) dưới con số. */
+/* Ô số liệu của Tổng quan có thêm dòng mô tả (thanh tỷ lệ phòng đang thuê, số hóa đơn quá hạn) dưới con số. */
 .stat-card-body {
   flex: 1;
   min-width: 0;
@@ -1044,3 +1044,12 @@ body {
 .notification-item:focus-visible { outline: 2px solid #1677ff; outline-offset: 1px; }
 .notification-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .notification-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+
+/* Dấu * cho nhãn tự viết (không qua Form.Item) của trường bắt buộc, giống dấu * của Ant Design Form.
+   Dùng ::before để không làm đổi nội dung chữ của nhãn (getByLabelText, trình đọc màn hình). */
+label.required-label::before {
+  content: '*';
+  color: #ff4d4f;
+  margin-inline-end: 4px;
+  font-family: SimSun, sans-serif;
+}

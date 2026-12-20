@@ -27,9 +27,15 @@ it.each([
   [{ services: [{ serviceId: 4, quantity: -1 }] }],
   [{ tenantIds: [2], primaryTenantId: 3 }],
 ])('rejects invalid partial updates: %j', (input) => {
-  expect(updateContractSchema.safeParse(input).success).toBe(false);
+  expect(updateContractSchema.safeParse({ ...input, reason: 'Sửa theo thỏa thuận' }).success).toBe(false);
 });
 
 it('allows clearing the end date to make a contract open-ended', () => {
-  expect(updateContractSchema.safeParse({ endDate: null }).success).toBe(true);
+  expect(updateContractSchema.safeParse({ endDate: null, reason: 'Gia hạn không thời hạn' }).success).toBe(true);
+});
+
+it('requires a reason of at least 5 characters for every contract edit', () => {
+  expect(updateContractSchema.safeParse({ rentPrice: 3_000_000 }).success).toBe(false);
+  expect(updateContractSchema.safeParse({ rentPrice: 3_000_000, reason: '  ab  ' }).success).toBe(false);
+  expect(updateContractSchema.safeParse({ rentPrice: 3_000_000, reason: 'Tăng giá theo phụ lục' }).success).toBe(true);
 });

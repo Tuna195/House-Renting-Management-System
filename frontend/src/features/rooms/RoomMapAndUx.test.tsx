@@ -13,10 +13,11 @@ import { CONTRACT_STATUS, INVOICE_STATUS, ROOM_STATUS } from '../../utils/status
 
 vi.mock('../../api/buildings', () => ({ buildingsApi: { list: vi.fn() } }));
 vi.mock('../../api/rooms', () => ({ roomsApi: { list: vi.fn(), get: vi.fn() } }));
-vi.mock('../../api/contracts', () => ({ contractsApi: { get: vi.fn(), update: vi.fn() } }));
+vi.mock('../../api/contracts', () => ({ contractsApi: { get: vi.fn(), update: vi.fn(), end: vi.fn(), history: vi.fn() } }));
 
 beforeEach(() => {
   vi.stubGlobal('innerWidth', 375);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -82,6 +83,7 @@ it('RoomDetailPage chặn ngay URL có ID sai định dạng (/rooms/01) bằng 
 });
 
 it('ContractDetailPage hiển thị đúng nhãn và màu trạng thái từ CONTRACT_STATUS khi hợp đồng đã hủy', async () => {
+  vi.mocked(contractsApi.history).mockResolvedValue([]);
   vi.mocked(contractsApi.get).mockResolvedValue({
     id: 9,
     roomId: 1,
@@ -108,4 +110,35 @@ it('ContractDetailPage hiển thị đúng nhãn và màu trạng thái từ CON
 
   const tag = await screen.findByText('Đã hủy');
   expect(tag.className).toContain('ant-tag-red');
+});
+
+it('ContractDetailPage hiển thị lịch sử sửa hợp đồng: lý do, giá trị cũ → mới', async () => {
+  vi.mocked(contractsApi.get).mockResolvedValue({
+    id: 9, roomId: 1, startDate: '2026-09-01T00:00:00.000Z', endDate: null, rentPrice: 3500000, deposit: 3000000, status: 'ACTIVE',
+    room: { id: 1, name: 'P101', buildingId: 1, maxOccupants: 2, building: { id: 1, name: 'Nhà trọ Bách Khoa' } },
+    tenants: [], services: [],
+  });
+  vi.mocked(contractsApi.history).mockResolvedValue([{
+    id: 1, action: 'UPDATED', actorName: 'Chủ nhà A', reason: 'Tăng giá theo phụ lục', createdAt: '2026-12-20T03:00:00.000Z',
+    changes: [
+      { field: 'rentPrice', label: 'Giá thuê', from: 3000000, to: 3500000 },
+      { field: 'startDate', label: 'Ngày bắt đầu', from: '2026-09-15', to: '2026-09-01' },
+    ],
+  }]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/contracts/9']}>
+        <Routes>
+          <Route path="/contracts/:id" element={<ContractDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('Sửa hợp đồng')).toBeDefined();
+  expect(screen.getByText('Tăng giá theo phụ lục')).toBeDefined();
+  expect(screen.getByText('15/09/2026')).toBeDefined();
+  expect(screen.getByText('01/09/2026', { selector: 'b' })).toBeDefined();
+  expect(screen.getByText(/3\.500\.000/, { selector: 'b' })).toBeDefined();
 });

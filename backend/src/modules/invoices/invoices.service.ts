@@ -7,7 +7,7 @@ import { notifyBatch, type NotifyInput } from '../notifications/notifications.se
 import {
   assertCanApplyPayment, assertCanCancelInvoice, assertCanEditDraft, assertCanIssueInvoice, resolveIssuedStatus, resolvePaymentStatus,
 } from './invoice-state';
-import { coversEntireInvoicePeriod, hasValidElectricityTiers, invoiceDueDate, invoicePeriod, toInvoiceInput } from './invoices.input';
+import { hasValidElectricityTiers, invoiceDueDate, invoicePeriod, missingHandover, toInvoiceInput } from './invoices.input';
 import type { BuildingPeriodInput, CancelInvoiceInput, GenerateInvoicesInput, InvoiceIssueRunInput, InvoicePreflightQuery, UpdateDraftInput } from './invoices.schema';
 import { requireInvoiceBuilding } from './invoices.list';
 import { appendInvoiceAudit, landlordActor, listTransferReports, type AuditActor } from './invoice-audit';
@@ -153,6 +153,7 @@ async function checkInvoiceScope(ownerId: number, input: GenerateInvoicesInput) 
             },
             select: {
               id: true, startDate: true, endDate: true, rentPrice: true,
+              moveInElectric: true, moveInWater: true, moveOutElectric: true, moveOutWater: true,
               services: {
                 select: { service: { select: { name: true, price: true, buildingId: true } } },
                 orderBy: { serviceId: 'asc' },
@@ -189,44 +190,46 @@ async function checkInvoiceScope(ownerId: number, input: GenerateInvoicesInput) 
       const skip = (code: PreflightCode, message: string, contractId: number | null = null) => {
         issues.push({ code, message, building: buildingRef, room: roomRef, contractId });
       };
-      const [contract] = contracts;
-      if (!contract) {
+      if (!contracts.length) {
         skip('NO_CONTRACT', `Phòng “${room.name}” chưa có hợp đồng hiệu lực trong ${periodText}`);
         continue;
       }
-      if (contracts.length > 1) {
-        // Một bộ chỉ số không chia được cho hai hợp đồng nối tiếp.
-        skip('MULTIPLE_CONTRACTS', `Phòng “${room.name}” có ${contracts.length} hợp đồng trong ${periodText}, cần đối chiếu chỉ số`);
-        continue;
-      }
-      if (contract.invoices.length) {
-        skip('ALREADY_EXISTS', `Phòng “${room.name}” đã có hóa đơn ${periodText}`, contract.id);
-        continue;
-      }
-      if (!reading) {
-        skip('MISSING_READING', `Phòng “${room.name}” chưa nhập chỉ số điện, nước ${periodText}`, contract.id);
-        continue;
-      }
-      if (!coversEntireInvoicePeriod(contract, bounds)) {
-        skip('PARTIAL_PERIOD', `Hợp đồng phòng “${room.name}” không phủ đủ ${periodText}, cần xác nhận số ngày thuê`, contract.id);
-        continue;
-      }
-      if (contract.services.some(({ service }) => service.buildingId !== building.id)) {
-        skip('INVALID_SERVICE', `Phòng “${room.name}” có dịch vụ không thuộc tòa nhà`, contract.id);
-        continue;
-      }
-      // Cấu hình tòa nhà sai đã được báo một lần ở cấp tòa nhà.
-      if (blockers.length) continue;
-      try {
-        const items = buildInvoiceItems(toInvoiceInput(contract, reading, building, period));
-        const totalAmount = sumItems(items);
-        eligible.push({
-          building: buildingRef, room: roomRef, contractId: contract.id, totalAmount,
-          dueDate: invoiceDueDate(period, building.invoiceDueDay), items, inputs: { contract, building },
-        });
-      } catch (error) {
-        const reason = error instanceof Error && error.message ? error.message : 'Kiểm tra chỉ số và các khoản tiền';
-        skip('CALCULATION_ERROR', `Không tính được hóa đơn phòng “${room.name}” ${periodText}: ${reason}`, contract.id);
+      // Đổi khách trong kỳ: một bộ chỉ số của phòng được tách theo chỉ số bàn giao của từng hợp đồng.
+      const turnover = contracts.length > 1;
+      for (const contract of contracts) {
+        if (contract.invoices.length) {
+          skip('ALREADY_EXISTS', `Phòng “${room.name}” đã có hóa đơn ${periodText}`, contract.id);
+          continue;
+        }
+        if (!reading) {
+          skip('MISSING_READING', `Phòng “${room.name}” chưa nhập chỉ số điện, nước ${periodText}`, contract.id);
+          continue;
+        }
+        const missing = turnover ? missingHandover(contract, period) : [];
+        if (missing.length) {
+          skip('MULTIPLE_CONTRACTS', `Phòng “${room.name}” đổi khách trong ${periodText}: hợp đồng #${contract.id} `
+            + `chưa ghi ${missing.join(' và ')} nên chưa tách được tiền điện nước`, contract.id);
+          continue;
+        }
+        if (contract.services.some(({ service }) => service.buildingId !== building.id)) {
+          skip('INVALID_SERVICE', `Phòng “${room.name}” có dịch vụ không thuộc tòa nhà`, contract.id);
+          continue;
+        }
+        // Cấu hình tòa nhà sai đã được báo một lần ở cấp tòa nhà.
+        if (blockers.length) continue;
+        // Vào/trả phòng giữa tháng: tiền phòng chia theo số ngày ở (toInvoiceInput),
+        // điện nước tính theo chỉ số bàn giao nếu có, không thì theo chỉ số của kỳ.
+        try {
+          const items = buildInvoiceItems(toInvoiceInput(contract, reading, building, period));
+          const totalAmount = sumItems(items);
+          eligible.push({
+            building: buildingRef, room: roomRef, contractId: contract.id, totalAmount,
+            dueDate: invoiceDueDate(period, building.invoiceDueDay), items, inputs: { contract, building },
+          });
+        } catch (error) {
+          const reason = error instanceof Error && error.message ? error.message : 'Kiểm tra chỉ số và các khoản tiền';
+          skip('CALCULATION_ERROR', `Không tính được hóa đơn phòng “${room.name}” ${periodText}: ${reason}`, contract.id);
+        }
       }
     }
   }

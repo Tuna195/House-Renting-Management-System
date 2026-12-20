@@ -30,7 +30,7 @@ export default function LoginPage() {
   return (
     <AuthShell>
       <Card title="Đăng nhập">
-        <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
+        <Form layout="vertical" onFinish={onFinish}>
           <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Email không hợp lệ' }]}>
             <Input prefix={<MailOutlined />} placeholder="email@vidu.com" autoComplete="email" />
           </Form.Item>

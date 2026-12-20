@@ -89,11 +89,14 @@ export async function listInvoices(ownerId: number, { buildingId, period, status
   return { rows, total, summary, page, pageSize };
 }
 
+// Bằng giới hạn số phòng chọn được trong một lần tạo hóa đơn (schema ROOMS .max(500)): ô chọn phòng phải liệt kê đủ cả tòa.
+const ROOM_OPTION_LIMIT = 500;
+
 export async function invoiceRoomOptions(ownerId: number, buildingId: number, q: string) {
   await requireInvoiceBuilding(ownerId, buildingId);
   return prisma.$queryRaw<{ id: number; name: string }[]>`
     SELECT r.id, r.name FROM "Room" r JOIN "Building" b ON b.id = r."buildingId"
     WHERE b.id = ${buildingId} AND b."ownerId" = ${ownerId}
       AND strpos(invoice_search_text(r.name), invoice_search_text(${q})) > 0
-    ORDER BY r.name, r.id LIMIT 25`;
+    ORDER BY r.floor NULLS LAST, r.name, r.id LIMIT ${ROOM_OPTION_LIMIT}`;
 }

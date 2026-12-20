@@ -50,7 +50,6 @@ export function InvoicePaymentModal({ open, remaining, submitting, onCancel, onS
       <Form
         form={form}
         layout="vertical"
-        requiredMark="optional"
         onValuesChange={(_, allValues) => {
           setMethod(allValues.method ?? 'CASH');
           setAmount(allValues.amount);
@@ -87,7 +86,7 @@ export function InvoicePaymentModal({ open, remaining, submitting, onCancel, onS
             parser={moneyParser}
           />
         </Form.Item>
-        <Form.Item name="method" label="Phương thức">
+        <Form.Item name="method" label="Phương thức" rules={[{ required: true, message: 'Chọn phương thức thanh toán' }]}>
           <Radio.Group optionType="button" options={[
             { value: 'CASH', label: 'Tiền mặt' },
             { value: 'BANK_TRANSFER', label: 'Chuyển khoản' },

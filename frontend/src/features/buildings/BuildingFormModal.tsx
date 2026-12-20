@@ -116,7 +116,6 @@ export function BuildingFormModal({ open, initialValues, openInvoiceCount = 0, s
           });
         }}
         onFinish={handleFinish}
-        requiredMark="optional"
       >
         <Typography.Title level={2} className="form-section-title">Thông tin tòa nhà</Typography.Title>
         <Form.Item name="name" label="Tên tòa nhà" rules={[{ required: true, message: 'Vui lòng nhập tên' }]}>
@@ -136,7 +135,7 @@ export function BuildingFormModal({ open, initialValues, openInvoiceCount = 0, s
         <Form.Item name="electricityPrice" label="Giá điện (đ/kWh)" rules={[{ required: true, message: 'Nhập giá điện' }]}>
           <InputNumber min={0} step={100} style={{ width: '100%' }} formatter={moneyFormatter} parser={moneyParser} />
         </Form.Item>
-        <Form.Item name="waterBillingType" label="Cách tính tiền nước">
+        <Form.Item name="waterBillingType" label="Cách tính tiền nước" rules={[{ required: true, message: 'Chọn cách tính tiền nước' }]}>
           <Radio.Group
             options={[
               { label: 'Theo số khối (m³)', value: 'PER_M3' },
@@ -148,7 +147,8 @@ export function BuildingFormModal({ open, initialValues, openInvoiceCount = 0, s
           rules={[{ required: true, message: 'Nhập giá nước' }]}>
           <InputNumber min={0} step={1000} style={{ width: '100%' }} formatter={moneyFormatter} parser={moneyParser} />
         </Form.Item>
-        <Form.Item name="invoiceDueDay" label="Hạn đóng tiền (ngày trong tháng)">
+        <Form.Item name="invoiceDueDay" label="Hạn đóng tiền (ngày trong tháng)"
+          rules={[{ required: true, message: 'Nhập ngày hạn đóng tiền (1–28)' }]}>
           <InputNumber min={1} max={28} style={{ width: '100%' }} />
         </Form.Item>
         <Divider />
