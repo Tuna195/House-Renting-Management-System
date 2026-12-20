@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   envState.VIETQR_MODE = undefined;
   envState.VIETQR_DEMO_ACCOUNTS = undefined;
-  auditMock.findLatestPaymentInstruction.mockResolvedValue(null);
+  auditMock.findLatestPaymentInstruction.mockResolvedValue(undefined);
 });
 
 describe('resolveInvoiceQr', () => {
@@ -117,5 +117,11 @@ describe('resolveInvoiceQr', () => {
       accountNo: '0987654321',
       accountName: 'NGUYEN VAN MOI',
     });
+  });
+
+  it('chỉ dẫn đã thu hồi chặn QR dù bản niêm phong có tài khoản', async () => {
+    envState.VIETQR_MODE = 'live';
+    auditMock.findLatestPaymentInstruction.mockResolvedValue(null);
+    expect(await resolveInvoiceQr(baseInput)).toEqual({ qr: null, qrUnavailableReason: 'NO_BANK_ACCOUNT' });
   });
 });

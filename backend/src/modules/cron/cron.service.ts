@@ -24,6 +24,12 @@ export class LeaseLostError extends Error {
   }
 }
 
+class DraftRunIncompleteError extends Error {
+  constructor(readonly summary: Prisma.InputJsonObject, failedBuildings: number) {
+    super(`Không tạo xong hóa đơn nháp cho ${failedBuildings} tòa nhà`);
+  }
+}
+
 /** Ngày lịch Việt Nam "YYYY-MM-DD" của một thời điểm. */
 export function vietnamDate(now: Date) {
   return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, 10);
@@ -52,7 +58,7 @@ export async function acquireLease(jobName: string, runKey: string, trigger: Cro
     ON CONFLICT ("jobName", "runKey") DO UPDATE SET
       status = 'RUNNING', trigger = EXCLUDED.trigger, "leaseToken" = EXCLUDED."leaseToken",
       "leaseExpiresAt" = EXCLUDED."leaseExpiresAt", "startedAt" = EXCLUDED."startedAt",
-      "finishedAt" = NULL, "errorMessage" = NULL, attempts = "CronJobRun".attempts + 1
+      "finishedAt" = NULL, "errorMessage" = NULL, summary = NULL, attempts = "CronJobRun".attempts + 1
     WHERE "CronJobRun".status = 'FAILED'
       OR ("CronJobRun".status = 'RUNNING' AND "CronJobRun"."leaseExpiresAt" < now() AT TIME ZONE 'UTC')
     RETURNING id`;
@@ -90,7 +96,11 @@ export async function runWithLease(
     return { status: 'COMPLETED', runId: lease.id, summary };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await finishLease(lease, { status: 'FAILED', errorMessage: message.slice(0, 1000) });
+    await finishLease(lease, {
+      status: 'FAILED',
+      errorMessage: message.slice(0, 1000),
+      ...(error instanceof DraftRunIncompleteError && { summary: error.summary }),
+    });
     return { status: 'FAILED', runId: lease.id, error: message };
   }
 }
@@ -127,7 +137,9 @@ export async function generateDraftsJob({ now, ownerId, heartbeat, runId }: JobC
     }
     cursor = page[page.length - 1].id;
   }
-  return { period, buildings, created, issueCounts, failedBuildings };
+  const summary = { period, buildings, created, issueCounts, failedBuildings };
+  if (failedBuildings.length > 0) throw new DraftRunIncompleteError(summary, failedBuildings.length);
+  return summary;
 }
 
 /** Một thông báo gom cho mỗi (tòa, kỳ, lượt chạy) thay vì một tin mỗi phòng. Lỗi thông báo không làm hỏng lượt tạo nháp. */

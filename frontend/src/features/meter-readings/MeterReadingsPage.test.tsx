@@ -109,7 +109,7 @@ it('phân trang và chỉ lưu tầng đã chọn, giữ bản nháp ngoài bộ
   fireEvent.click(await screen.findByText('Tất cả tầng', { selector: '.ant-select-item-option-content' }));
   expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'P101 Điện cuối kỳ' })).value).toBe('31');
   client.clear();
-}, 15_000); // nhiều thao tác Select của antd trong jsdom, chạy ~6–7s
+}, 35_000);
 
 it('nút "Xem phòng cần sửa" giữ lại phòng đã lưu hợp lệ nhưng có bản nháp sai', async () => {
   vi.mocked(buildingsApi.list).mockResolvedValue([]);

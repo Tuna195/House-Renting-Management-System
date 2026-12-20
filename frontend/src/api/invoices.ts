@@ -1,14 +1,14 @@
 import type {
-  InvoiceDetail, InvoiceGenerationInput, InvoiceIssueProgress, InvoiceIssue, InvoiceIssueCode, InvoiceIssueCounts,
+  InvoiceDetail, InvoiceGenerationInput, InvoiceIssueProgress, InvoiceIssue, InvoiceIssueCode, InvoiceIssueCounts, InvoiceListRow,
   InvoicePreflightResult, InvoicePreviewSummary, InvoiceStatus, InvoiceListResult,
   RecordPaymentInput, UpdateDraftInvoiceInput,
 } from '../types';
 import { api } from './client';
 
 export interface InvoiceFilters {
-  buildingId: number;
+  buildingId?: number;
   period: string;
-  status: InvoiceStatus | 'ACTIVE' | 'DUE';
+  status: InvoiceStatus | 'ACTIVE' | 'DUE' | 'OVERDUE';
   page: number;
   pageSize: number;
   floor?: number | 'unset';
@@ -16,8 +16,22 @@ export interface InvoiceFilters {
   q?: string;
 }
 
+export interface UnmatchedTransfer {
+  id: number;
+  externalId: string;
+  reason: string;
+  amount: number;
+  paidAt: string;
+  paymentCode: string | null;
+}
+
 export const invoicesApi = {
   list: (params: InvoiceFilters, signal?: AbortSignal) => api.get<InvoiceListResult>('/invoices', { params, signal }).then((r) => r.data),
+  exportList: (params: Omit<InvoiceFilters, 'page' | 'pageSize'>) =>
+    api.get<InvoiceListRow[]>('/invoices/export', { params }).then((r) => r.data),
+  listUnmatched: () => api.get<UnmatchedTransfer[]>('/invoices/webhook-events').then((r) => r.data),
+  matchTransfer: (eventId: number, data: { invoiceId: number; note?: string }) =>
+    api.post(`/invoices/webhook-events/${eventId}/match`, data),
   get: (id: number) => api.get<InvoiceDetail>(`/invoices/${id}`).then((r) => r.data),
   roomOptions: (buildingId: number, q: string, signal?: AbortSignal) =>
     api.get<{ id: number; name: string }[]>('/invoices/room-options', { params: { buildingId, q }, signal }).then((r) => r.data),

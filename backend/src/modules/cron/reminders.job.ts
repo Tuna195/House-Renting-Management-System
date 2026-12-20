@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma';
 import { startOfVietnamDay } from '../../utils/invoice-overdue';
 import { appendInvoiceAudit, CRON_ACTOR } from '../invoices/invoice-audit';
 import { notifyBatch, type NotifyInput } from '../notifications/notifications.service';
+import { emitChange } from '../../lib/realtime';
 import type { JobContext } from './cron.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -131,6 +132,7 @@ export async function sendRemindersJob({ now, ownerId, heartbeat, runId }: JobCo
       return winners;
     });
 
+    emitChange(sent.flatMap(({ userIds }) => userIds), 'notifications:changed');
     for (const { invoice, stage, userIds } of sent) {
       counts.reminded++;
       counts[stage]++;

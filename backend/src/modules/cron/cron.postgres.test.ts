@@ -133,6 +133,26 @@ describe.skipIf(!testUrl)('Cron tạo nháp với PostgreSQL thật (Đặc tả
     expect(await cron.runWithLease('test-job', `f-${runKey}`, 'SCHEDULED', { now: new Date(), ownerId }, async () => ({}))).toMatchObject({ status: 'SKIPPED' });
   });
 
+  it('lỗi một tòa ghi FAILED, giữ kết quả từng tòa và cho phép thử lại cùng khóa', async () => {
+    const { owner, building, p101 } = demo!;
+    const runKey = `partial-${randomUUID()}`;
+    const context = { ownerId: owner.id, now: NOV_2 };
+    const generate = vi.spyOn(invoices, 'generateInvoices').mockRejectedValueOnce(new Error('Tòa nhà tạm thời không đọc được'));
+    try {
+      const first = await cron.runWithLease('generate-drafts', runKey, 'SCHEDULED', context, cron.generateDraftsJob);
+      expect(first.status).toBe('FAILED');
+      expect(await db.cronJobRun.findFirstOrThrow({ where: { runKey } })).toMatchObject({
+        status: 'FAILED',
+        summary: { failedBuildings: [expect.objectContaining({ buildingId: building.id })] },
+      });
+    } finally {
+      generate.mockRestore();
+    }
+    const retry = await cron.runWithLease('generate-drafts', runKey, 'SCHEDULED', context, cron.generateDraftsJob);
+    expect(retry).toMatchObject({ status: 'COMPLETED', summary: { created: 1 } });
+    expect(await db.invoice.count({ where: { contractId: p101.id, period: DEMO_PERIOD } })).toBe(1);
+  });
+
   it('T2: sửa chỉ số đúng lúc đang tạo nháp thì hóa đơn dùng chỉ số đã lưu cuối cùng', async () => {
     const { owner, building, p101 } = demo!;
     let generation!: ReturnType<typeof invoices.generateInvoices>;

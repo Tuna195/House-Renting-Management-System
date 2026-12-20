@@ -1,6 +1,6 @@
 /** Trang nhập nhanh điện nước theo tòa nhà/tháng; điều phối truy vấn, bản nháp và lưu hàng loạt. */
-import { ArrowRightOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Empty, Grid, Input, Pagination, Select, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
+import { ArrowLeftOutlined, ArrowRightOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, DatePicker, Empty, Grid, Input, Pagination, Segmented, Select, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -9,6 +9,7 @@ import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { meterApi, type MeterRow } from '../../api/meter-readings';
 import { PageHeading } from '../../components/PageHeading';
+import { useOnline } from '../../pwa/PwaStatus';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
 import { formatPeriod } from '../../utils/format';
 import { ConsumptionCell, ReadingInputCell } from './MeterReadingCells';
@@ -61,6 +62,7 @@ function StayTags({ row, period }: { row: MeterRow; period: string }) {
 export default function MeterReadingsPage() {
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
+  const online = useOnline();
   const [search, setSearch] = useSearchParams();
   const { buildingId, period = dayjs().format('YYYY-MM') } = readBillingSearch(search);
   const buildingsQuery = useQuery({ queryKey: ['buildings'], queryFn: buildingsApi.list });
@@ -105,11 +107,15 @@ export default function MeterReadingsPage() {
   const page = Math.min(lastPage, Math.max(1, Number.parseInt(search.get('page') ?? '', 10) || 1));
   const offset = (page - 1) * pageSize;
   const pageRows = matchingRows.slice(offset, offset + pageSize);
+  const walking = screens.lg === false && search.get('mode') === 'walk';
+  const roomIndex = Math.min(matchingRows.length - 1, Math.max(0, Number.parseInt(search.get('room') ?? '', 10) || 0));
+  const displayedRows = walking ? matchingRows.slice(roomIndex, roomIndex + 1) : pageRows;
   const editableRows = matchingRows.filter((row) => !row.locked);
   const incompleteCount = editableRows.filter((row) => !isReadingValid(row)).length;
   const totalDrafts = Object.keys(drafts).length;
   const canSave =
     Boolean(buildingId) &&
+    online &&
     editableRows.length > 0 &&
     incompleteCount === 0 &&
     !readingsQuery.isFetching &&
@@ -119,16 +125,25 @@ export default function MeterReadingsPage() {
     && rows.every((row) => row.locked || (row.current && !drafts[row.room.id] && isReadingValid(row)));
   const hasError = readingsQuery.isError || buildingsQuery.isError;
   const loading = buildingsQuery.isLoading || (buildingId !== undefined && readingsQuery.isPending);
-  const saveHint = [
+  const saveHint = !online ? 'Kết nối mạng để lưu chỉ số.' : [
     incompleteCount > 0 ? `${incompleteCount} phòng thiếu hoặc sai chỉ số` : `Lưu ${editableRows.length} phòng trên mọi trang`,
     totalDrafts > 0 && `${totalDrafts} phòng chưa lưu`,
   ].filter(Boolean).join(' · ');
 
-  function changeList(key: 'floor' | 'q' | 'state' | 'page', value: string) {
+  function changeList(key: 'floor' | 'q' | 'state' | 'page' | 'mode' | 'room', value: string) {
     const next = new URLSearchParams(search);
-    if (key !== 'page') next.delete('page');
+    if (key !== 'page' && key !== 'room') {
+      next.delete('page');
+      next.delete('room');
+    }
     if (value) next.set(key, value);
     else next.delete(key);
+    setSearch(next, { replace: true });
+  }
+
+  function changeScope(nextBuildingId = buildingId, nextPeriod = period) {
+    const next = billingSearch({ buildingId: nextBuildingId, period: nextPeriod });
+    if (walking) next.set('mode', 'walk');
     setSearch(next, { replace: true });
   }
 
@@ -190,13 +205,13 @@ export default function MeterReadingsPage() {
               <Select id="reading-building" aria-label="Tòa nhà" placeholder="Chọn tòa nhà" value={buildingId}
                 loading={buildingsQuery.isLoading}
                 options={buildingsQuery.data?.map(({ id, name }) => ({ value: id, label: name }))}
-                onChange={(value) => setSearch(billingSearch({ buildingId: value, period }), { replace: true })} />
+                onChange={(value) => changeScope(value)} />
             </div>
             <div>
               <label className="required-label" htmlFor="reading-period">Tháng ghi chỉ số</label>
               <DatePicker id="reading-period" aria-label="Tháng ghi chỉ số" picker="month" format="MM/YYYY"
                 allowClear={false} value={dayjs(`${period}-01`)} onChange={(date) => {
-                  if (date) setSearch(billingSearch({ buildingId, period: date.format('YYYY-MM') }), { replace: true });
+                  if (date) changeScope(buildingId, date.format('YYYY-MM'));
                 }} />
             </div>
             {rows.length > 0 && <>
@@ -239,18 +254,21 @@ export default function MeterReadingsPage() {
             </Empty>
           )}
           {!hasError && rows.length > 0 && <>
+            {screens.lg === false && <Segmented block aria-label="Cách ghi chỉ số"
+              options={[{ value: 'list', label: 'Danh sách phòng' }, { value: 'walk', label: 'Đi ghi số' }]}
+              value={walking ? 'walk' : 'list'} onChange={(mode) => changeList('mode', mode === 'walk' ? mode : '')} />}
             <Typography.Text type="secondary" role="status">
               {matchingRows.length} phòng{filtered && ` / ${rows.length} phòng trong kỳ`}
             </Typography.Text>
             {saveError && <Alert type="error" showIcon title={saveError} />}
             {pageRows.length === 0 ? (
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Không có phòng phù hợp.">
-                <Button onClick={() => setSearch(billingSearch({ buildingId, period }), { replace: true })}>Xóa bộ lọc</Button>
+                <Button onClick={() => changeScope()}>Xóa bộ lọc</Button>
               </Empty>
             ) : screens.lg === false ? (
               <>
                 <div className="reading-room-grid" data-meter-grid>
-                  {pageRows.map((row) => (
+                  {displayedRows.map((row) => (
                     <Card key={row.room.id} size="small" type="inner" title={`${row.room.name} · ${floorLabel(row.room.floor)}`}
                       extra={<>{row.locked && <Tag>Đã khóa</Tag>}<StayTags row={row} period={period} /></>}>
                       <div className="reading-mobile-details">
@@ -263,8 +281,18 @@ export default function MeterReadingsPage() {
                     </Card>
                   ))}
                 </div>
-                <Pagination simple align="center" current={page} pageSize={pageSize} total={matchingRows.length}
-                  hideOnSinglePage onChange={(next) => changeList('page', String(next))} />
+                {walking ? (
+                  <div className="reading-actions">
+                    <Button icon={<ArrowLeftOutlined />} disabled={roomIndex === 0}
+                      onClick={() => changeList('room', String(roomIndex - 1))}>Trước</Button>
+                    <Typography.Text role="status">Phòng {roomIndex + 1} / {matchingRows.length}</Typography.Text>
+                    <Button icon={<ArrowRightOutlined />} iconPlacement="end" disabled={roomIndex === matchingRows.length - 1}
+                      onClick={() => changeList('room', String(roomIndex + 1))}>Tiếp</Button>
+                  </div>
+                ) : (
+                  <Pagination simple align="center" current={page} pageSize={pageSize} total={matchingRows.length}
+                    hideOnSinglePage onChange={(next) => changeList('page', String(next))} />
+                )}
               </>
             ) : (
               // total > số dòng truyền vào nên antd coi pageRows là một trang đã cắt sẵn, không cắt lại.

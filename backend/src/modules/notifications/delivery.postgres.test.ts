@@ -2,17 +2,28 @@ import type { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeliveryMessage } from './delivery';
+import { generateVAPIDKeys, sendNotification } from 'web-push';
+import { createTestRequest } from '../../../test-utils/http-request';
 
 const testUrl = process.env.INVOICE_TEST_DATABASE_URL;
+
+vi.mock('web-push', async (original) => ({
+  ...await original<typeof import('web-push')>(),
+  sendNotification: vi.fn(),
+}));
 
 describe.skipIf(!testUrl)('Outbox gửi kênh ngoài với PostgreSQL thật (Đặc tả 04)', () => {
   let db: PrismaClient;
   let delivery: typeof import('./delivery');
   let notifications: typeof import('./notifications.service');
+  const vapid = generateVAPIDKeys();
   let userId: number;
 
   beforeAll(async () => {
     vi.stubEnv('DATABASE_URL', testUrl);
+    vi.stubEnv('VAPID_SUBJECT', 'mailto:demo@example.test');
+    vi.stubEnv('VAPID_PUBLIC_KEY', vapid.publicKey);
+    vi.stubEnv('VAPID_PRIVATE_KEY', vapid.privateKey);
     ({ prisma: db } = await import('../../lib/prisma.js'));
     delivery = await import('./delivery.js');
     notifications = await import('./notifications.service.js');
@@ -79,5 +90,36 @@ describe.skipIf(!testUrl)('Outbox gửi kênh ngoài với PostgreSQL thật (Đ
     await db.notificationDelivery.update({ where: { id: row.id }, data: { status: 'PROCESSING', attempts: 1, nextRetryAt: new Date(Date.now() - 1000) } });
     expect(await delivery.drainDeliveries()).toMatchObject({ claimed: 1, SENT: 1 });
     expect(await db.notificationDelivery.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'SENT', attempts: 2 });
+  });
+
+  it('Web Push đăng ký thiết bị, gửi bản rút gọn và gỡ endpoint đã hết hạn', async () => {
+    const { app } = await import('../../app.js');
+    const { signToken } = await import('../../middlewares/auth.js');
+    const { configurePushSender } = await import('./web-push.js');
+    const request = createTestRequest(app);
+    const headers = { Authorization: `Bearer ${signToken({ id: userId, role: 'TENANT' })}`, 'Content-Type': 'application/json' };
+    const url = '/api/notifications/push/subscription';
+    const keys = { p256dh: vapid.publicKey, auth: Buffer.alloc(16, 1).toString('base64url') };
+    const register = (endpoint: string) => request(url, {
+      method: 'PUT', headers, body: JSON.stringify({ endpoint, keys }),
+    });
+    expect((await register('https://example.test/push')).status).toBe(400);
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/fake-device';
+    expect((await register(endpoint)).status).toBe(204);
+    expect(await db.pushSubscription.findUnique({ where: { endpoint } })).toMatchObject({ userId, ...keys });
+    configurePushSender();
+    vi.mocked(sendNotification).mockResolvedValueOnce({ statusCode: 201, headers: {}, body: '' });
+    const notice = await notifications.notify(userId, { title: 'Tên riêng', body: 'Số tiền riêng', link: '/portal/invoices' });
+    expect(await delivery.drainDeliveries()).toMatchObject({ claimed: 1, SENT: 1 });
+    expect(sendNotification).toHaveBeenCalledWith({ endpoint, keys }, expect.any(String), expect.objectContaining({
+      vapidDetails: expect.objectContaining({ publicKey: vapid.publicKey }),
+    }));
+    expect(JSON.parse(vi.mocked(sendNotification).mock.calls[0][1] as string)).toEqual({
+      userId, notificationId: notice.id, link: '/portal/invoices', category: notice.category,
+    });
+    vi.mocked(sendNotification).mockRejectedValueOnce({ statusCode: 410 });
+    await notifications.notify(userId, { title: 'Tiếp theo', body: 'Thông báo mới' });
+    expect(await delivery.drainDeliveries()).toMatchObject({ claimed: 1, DEAD: 1 });
+    expect(await db.pushSubscription.findUnique({ where: { endpoint } })).toBeNull();
   });
 });

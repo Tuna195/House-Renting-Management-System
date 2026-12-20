@@ -1,11 +1,13 @@
 import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, DatePicker, Descriptions, Flex, Form, Input, InputNumber, List, Modal, Skeleton, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
+import { CachedInvoiceAlert, usePortalInvoiceDetail } from './offlineInvoices';
+import { useOnline } from '../../pwa/PwaStatus';
 import { IntegrityAlert } from '../../components/IntegrityAlert';
 import { InvoiceItemsTable } from '../../components/InvoiceItemsTable';
 import { InvoicePrintView, useInvoicePrint } from '../../components/InvoicePrintView';
@@ -40,11 +42,9 @@ export default function PortalInvoiceDetailPage() {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportForm] = Form.useForm<TransferReportValues>();
 
-  const { data, isPending, isError, error } = useQuery({
-    queryKey: ['portal', 'invoices', 'detail', invoiceId],
-    queryFn: () => portalApi.getInvoice(invoiceId),
-    enabled: validId,
-  });
+  const { data: result, isPending, isError, error } = usePortalInvoiceDetail(validId ? invoiceId : undefined);
+  const data = result?.value;
+  const online = useOnline();
 
   const reportMutation = useMutation({
     mutationFn: (values: TransferReportValues) => portalApi.reportTransfer(invoiceId, {
@@ -102,6 +102,7 @@ export default function PortalInvoiceDetailPage() {
         </Card>
       )}
       {isError && <Alert type="error" showIcon message={getErrorMessage(error)} />}
+      <CachedInvoiceAlert savedAt={result?.savedAt} />
 
       {data && (
         <>
@@ -175,7 +176,7 @@ export default function PortalInvoiceDetailPage() {
             <InvoiceItemsTable items={data.items} totalAmount={data.totalAmount} compact />
           </Card>
 
-          <InvoiceQrCard
+          {!result?.savedAt && online && <InvoiceQrCard
             status={data.status}
             totalAmount={data.totalAmount}
             paidAmount={data.paidAmount}
@@ -189,7 +190,7 @@ export default function PortalInvoiceDetailPage() {
                 Tôi đã chuyển khoản
               </Button>
             ) : undefined}
-          />
+          />}
 
           {data.transferReports && data.transferReports.length > 0 && (
             <Card title="Báo chuyển khoản đã gửi (chờ chủ nhà xác nhận)" styles={{ body: { padding: 16 } }}>
@@ -244,7 +245,7 @@ export default function PortalInvoiceDetailPage() {
         </>
       )}
       </Flex>
-      {reportOpen && (
+      {reportOpen && !result?.savedAt && online && (
         <Modal
           open={reportOpen}
           title="Báo đã chuyển khoản"
@@ -255,7 +256,7 @@ export default function PortalInvoiceDetailPage() {
           onOk={() => reportForm.submit()}
         >
           <Typography.Paragraph type="secondary">
-            Thao tác này chỉ gửi thông báo cho chủ nhà kiểm tra sao kê, chưa tự động cập nhật trạng thái hóa đơn.
+            Gửi thông tin để chủ nhà kiểm tra sao kê nếu khoản chuyển chưa được ghi nhận.
           </Typography.Paragraph>
           <Form
             form={reportForm}

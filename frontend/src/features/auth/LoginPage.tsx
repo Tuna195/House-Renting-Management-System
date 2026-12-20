@@ -42,10 +42,9 @@ export default function LoginPage() {
           </Button>
         </Form>
         <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0, textAlign: 'center' }}>
-          Chủ nhà chưa có tài khoản? <Link to="/register">Đăng ký</Link>
-          <br />
           Khách thuê: dùng tài khoản do chủ nhà cấp.
         </Typography.Paragraph>
+        <Link to="/register" className="auth-register-link">Đăng ký tài khoản chủ nhà</Link>
       </Card>
     </AuthShell>
   );

@@ -29,8 +29,8 @@ export const generateInvoicesSchema = z.preprocess(
 );
 
 export const invoiceFiltersSchema = buildingPeriodSchema.extend({
-  buildingId: httpIdSchema,
-  status: z.union([z.nativeEnum(InvoiceStatus), z.literal('ACTIVE'), z.literal('DUE')]).default('ACTIVE'),
+  buildingId: httpIdSchema.optional(),
+  status: z.union([z.nativeEnum(InvoiceStatus), z.enum(['ACTIVE', 'DUE', 'OVERDUE'])]).default('ACTIVE'),
   q: z.string().trim().max(100).optional(),
   floor: floorQuerySchema.optional(),
   roomId: httpIdSchema.optional(),

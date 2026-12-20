@@ -4,7 +4,7 @@ import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Descriptions, Empty, Result, Skeleton, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../../api/client';
 import { roomsApi } from '../../api/rooms';
 import type { Contract, MeterReading } from '../../types';
@@ -71,6 +71,8 @@ function ContractSection({ contract }: { contract: Contract | null }) {
 
 export default function RoomDetailPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const roomListSearch = typeof state?.roomListSearch === 'string' ? state.roomListSearch : '?view=list';
   const rawId = useParams().id ?? '';
   const id = Number(rawId);
   const validId = /^[1-9]\d{0,9}$/.test(rawId) && id <= 2_147_483_647;
@@ -92,7 +94,7 @@ export default function RoomDetailPage() {
         status="404"
         title="Không tìm thấy phòng"
         subTitle={error ? getErrorMessage(error) : 'Đường dẫn không hợp lệ'}
-        extra={<Link to="/rooms">Về danh sách phòng</Link>}
+        extra={<Link to={{ pathname: '/rooms', search: roomListSearch }}>Về trang Phòng</Link>}
       />
     );
   }
@@ -110,7 +112,12 @@ export default function RoomDetailPage() {
       <Card
         title={
           <Space>
-            <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)} />
+            <Button
+              type="text"
+              aria-label="Quay lại"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate(-1)}
+            />
             Phòng {room.name}
             <Tag color={status.color}>{status.label}</Tag>
           </Space>

@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Grid, Popconfirm, Skeleton, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
 import { PageHeading } from '../../components/PageHeading';
@@ -144,6 +144,7 @@ export default function BuildingsPage() {
   return (
     <div className="page-stack">
       <PageHeading title="Tòa nhà" description="Quản lý thông tin tòa nhà, đặt giá điện nước cho các phòng và chọn ngày đến hạn thanh toán.">
+        <Link to="/services" className="page-action-link">Dịch vụ</Link>
         <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setEditing('new')}>
           Thêm tòa nhà
         </Button>

@@ -18,6 +18,7 @@ vi.mock('../../api/portal', () => ({
     getMe: vi.fn(),
     listInvoices: vi.fn(),
     getInvoice: vi.fn(),
+    listMaintenance: vi.fn(),
     reportTransfer: vi.fn(),
   },
 }));
@@ -150,13 +151,17 @@ afterEach(() => {
 it('TenantHomePage hiển thị phòng đang thuê, hóa đơn gần nhất và lối tắt', async () => {
   vi.mocked(portalApi.getMe).mockResolvedValue(mockMe);
   vi.mocked(portalApi.listInvoices).mockResolvedValue(mockInvoices);
+  vi.mocked(portalApi.getInvoice).mockResolvedValue(mockInvoiceDetail);
+  vi.mocked(portalApi.listMaintenance).mockResolvedValue([]);
 
   renderWithClient(<TenantHomePage />);
 
-  expect(await screen.findByText('Phòng P101 · Nhà trọ Bách Khoa')).toBeDefined();
+  expect(await screen.findByText(/Phòng P101 · Nhà trọ Bách Khoa/)).toBeDefined();
   expect(await screen.findByText(moneyText(3940000))).toBeDefined();
   expect(screen.getByText('Chưa thanh toán')).toBeDefined();
   expect(screen.getByRole('link', { name: /Báo sự cố/i }).getAttribute('href')).toBe('/portal/maintenance');
+  expect(await screen.findByText('Không có sự cố nào đang mở.')).toBeDefined();
+  expect(screen.getByText('Tiền phòng')).toBeDefined();
 });
 
 it('PortalInvoicesPage hiển thị danh sách hóa đơn và lọc theo trạng thái', async () => {

@@ -1,4 +1,4 @@
-import { LeftOutlined, PlusOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { DownloadOutlined, LeftOutlined, PlusOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Badge, Button, Card, DatePicker, Empty, Grid, Input, Progress, Select, Statistic, Table, Tabs, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -14,16 +14,20 @@ import { FloorSelect, parseFloor, RoomSelect } from '../../components/RoomPicker
 import type { InvoiceIssueProgress, InvoiceListRow } from '../../types';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
 import { formatPeriod, formatVND } from '../../utils/format';
-import { formatInvoiceDate, isInvoiceOverdue } from './invoiceDates';
+import { formatInvoiceDate, invoiceDaysOverdue, isInvoiceOverdue } from './invoiceDates';
 import { InvoiceDetail } from './InvoiceDetailPage';
 import { InvoiceGenerateModal } from './InvoiceGenerateModal';
 import { CronRunsModal } from './CronRunsModal';
+import { exportInvoices } from './exportInvoices';
+import { PaymentReconciliation } from './PaymentReconciliation';
 
 const tabs = [
   { key: 'ACTIVE', label: 'Tất cả' },
-  { key: 'DUE', label: 'Cần thu' },
+  { key: 'OVERDUE', label: 'Quá hạn' },
+  { key: 'PARTIAL', label: 'Thu một phần' },
+  { key: 'PAID', label: 'Đã thanh toán' },
   { key: 'DRAFT', label: 'Nháp' },
-  { key: 'PAID', label: 'Đã đóng' },
+  { key: 'DUE', label: 'Cần thu' },
   { key: 'CANCELLED', label: 'Đã hủy' },
 ] as const;
 
@@ -66,9 +70,8 @@ export default function InvoicesPage() {
   const screens = Grid.useBreakpoint();
   const [search, setSearch] = useSearchParams();
   const currentMonth = dayjs().format('YYYY-MM');
-  // Mặc định tháng hiện tại như trang Ghi chỉ số, chỉ cần chọn tòa nhà.
+  // Mặc định tháng hiện tại và mọi tòa thuộc chủ nhà.
   const { buildingId, period = currentMonth } = readBillingSearch(search);
-  const ready = buildingId !== undefined;
   const month = dayjs(`${period}-01`);
   const tab = tabs.find(({ key }) => key === search.get('status'))?.key ?? 'ACTIVE';
   const query = search.get('q')?.trim().slice(0, 100) ?? '';
@@ -77,7 +80,12 @@ export default function InvoicesPage() {
   const page = unsignedInt(search.get('page')) || 1;
   // URL cũ dùng 25/50 được đưa về mặc định 10.
   const pageSize = search.get('pageSize') === '5' ? 5 : 10;
-  const filters = ready ? { buildingId, period, status: tab, q: query || undefined, floor, roomId, page, pageSize } satisfies InvoiceFilters : undefined;
+  const filters = { buildingId, period, status: tab, q: query || undefined, floor, roomId, page, pageSize } satisfies InvoiceFilters;
+  const [reconciling, setReconciling] = useState(false);
+  const exportSheet = useMutation({
+    mutationFn: exportInvoices,
+    onError: (error) => message.error(getErrorMessage(error)),
+  });
   const [generating, setGenerating] = useState(false);
   const [cronOpen, setCronOpen] = useState(false);
   const [detail, setDetail] = useState<{ id: number; open: boolean }>();
@@ -101,20 +109,20 @@ export default function InvoicesPage() {
   const selectedBuilding = buildings.data?.find(({ id }) => id === buildingId);
   const invoices = useQuery({
     queryKey: ['invoices', 'list', filters],
-    enabled: filters !== undefined,
-    queryFn: ({ signal }) => invoicesApi.list(filters!, signal),
+    queryFn: ({ signal }) => invoicesApi.list(filters, signal),
     staleTime: 10_000,
     gcTime: 60_000,
     placeholderData: (previous, previousQuery) => {
       const previousFilters = previousQuery?.queryKey[2] as InvoiceFilters | undefined;
-      if (!previous || !filters || previousFilters?.buildingId !== filters.buildingId || previousFilters.period !== filters.period) return;
+      if (!previous || !previousFilters || previousFilters.buildingId !== filters.buildingId || previousFilters.period !== filters.period) return;
       const sameFilter = previousFilters.status === filters.status && previousFilters.floor === filters.floor
         && previousFilters.roomId === filters.roomId && previousFilters.q === filters.q;
-      return { ...previous, rows: [], total: sameFilter ? previous.total : 0 };
+      return { ...previous, rows: [], total: sameFilter ? previous.total : 0, filteredTotals: sameFilter ? previous.filteredTotals : undefined };
     },
   });
   const result = invoices.data;
   const stats = result?.summary;
+  const totals = result?.filteredTotals ?? (!invoices.isPlaceholderData ? stats : undefined);
   const lastPage = Math.max(1, Math.ceil((result?.total ?? 0) / pageSize));
   useEffect(() => {
     if (!result || invoices.isPlaceholderData || page <= lastPage) return;
@@ -142,7 +150,7 @@ export default function InvoicesPage() {
   });
 
   function confirmIssue() {
-    if (!filters || !stats?.draft) return;
+    if (buildingId === undefined || !stats?.draft) return;
     const buildingName = selectedBuilding?.name ?? 'tòa nhà đã chọn';
     modal.confirm({
       title: 'Phát hành tất cả hóa đơn nháp?',
@@ -150,7 +158,7 @@ export default function InvoicesPage() {
       okText: 'Phát hành',
       cancelText: 'Để sau',
       onOk: () => {
-        const nextRun = { buildingId: filters.buildingId, period: filters.period, buildingName, runId: crypto.randomUUID() };
+        const nextRun = { buildingId, period, buildingName, runId: crypto.randomUUID() };
         setRun(nextRun);
         setProgress({ total: stats.draft, issued: 0, done: false });
         issueBulk.mutate(nextRun);
@@ -158,7 +166,8 @@ export default function InvoicesPage() {
     });
   }
 
-  // Bảng rộng (xl): đủ cột. Màn nhỏ: ô Phòng gồm tên + trạng thái, ô Tổng tiền gồm số tiền + hạn đóng.
+  const wide = Boolean(screens.xl);
+  const hasDebt = (row: InvoiceListRow) => row.status === 'UNPAID' || row.status === 'PARTIAL';
   const columns: ColumnsType<InvoiceListRow> = [
     {
       title: 'Phòng',
@@ -171,81 +180,89 @@ export default function InvoicesPage() {
               event.currentTarget.focus({ preventScroll: true });
               setDetail({ id: row.id, open: true });
             }}><span className="table-room-name">{row.roomName}</span></Button>
-          {!screens.xl && <>
+          {row.buildingName && <span className="invoice-cell-note"> · {row.buildingName}</span>}
+          {!wide && <>
             <div><Status row={row} /></div>
             {row.tenantName && <div className="invoice-cell-note">{row.tenantName}</div>}
           </>}
         </div>
       ),
     },
-    { title: 'Mã hóa đơn', responsive: ['xl'], width: 150, dataIndex: 'paymentCode', className: 'invoice-cell-identity' },
-    { title: 'Khách thuê', responsive: ['xl'], className: 'invoice-cell-identity', render: (_, row) => row.tenantName ?? '—' },
+    { title: 'Người đại diện', responsive: ['xl'], render: (_, row) => row.tenantName ?? '—' },
     {
-      title: 'Tổng tiền', align: 'right', width: screens.xl ? 150 : '48%', className: 'money-num',
+      title: 'Tổng tiền', align: 'right', width: wide ? 125 : '48%', className: 'money-num',
       render: (_, row) => (
         <>
           <Typography.Text strong>{formatVND(row.totalAmount)}</Typography.Text>
-          <Collected row={row} />
-          {!screens.xl && <>
+          {!wide && <>
+            <Collected row={row} />
             <div className="invoice-cell-note">Hạn đóng {formatInvoiceDate(row.dueDate)}</div>
             {row.settledAt && <div className="invoice-cell-note">Thu đủ {formatInvoiceDate(row.settledAt)}</div>}
           </>}
         </>
       ),
     },
-    { title: 'Ngày tạo', responsive: ['xl'], width: 110, className: 'money-num', dataIndex: 'createdAt', render: formatInvoiceDate },
-    { title: 'Hạn đóng', responsive: ['xl'], width: 110, className: 'money-num', dataIndex: 'dueDate', render: formatInvoiceDate },
-    { title: 'Ngày thu đủ', responsive: ['xl'], width: 110, className: 'money-num', render: (_, row) => row.settledAt ? formatInvoiceDate(row.settledAt) : '—' },
-    { title: 'Trạng thái', responsive: ['xl'], width: 150, render: (_, row) => <Status row={row} /> },
+    { title: 'Đã thu', responsive: ['xl'], width: 122, align: 'right', className: 'money-num', render: (_, row) =>
+      row.status === 'DRAFT' || row.status === 'CANCELLED' ? '—' : formatVND(row.paidAmount) },
+    { title: 'Còn nợ', responsive: ['xl'], width: 122, align: 'right', className: 'money-num', render: (_, row) =>
+      hasDebt(row) ? <span className={isInvoiceOverdue(row.dueDate) ? 'ledger-danger' : undefined}>{formatVND(row.totalAmount - row.paidAmount)}</span> : '—' },
+    { title: 'Hạn đóng', responsive: ['xl'], width: 137, render: (_, row) => {
+      const days = hasDebt(row) ? invoiceDaysOverdue(row.dueDate) : 0;
+      return <span className={days > 0 ? 'ledger-danger' : undefined}>
+        {formatInvoiceDate(row.dueDate).slice(0, 5)}{days > 0 && ` · trễ ${days} ngày`}
+      </span>;
+    } },
+    { title: 'Trạng thái', responsive: ['xl'], width: 145, render: (_, row) => <Status row={row} /> },
   ];
 
   function countFor(key: InvoiceTab) {
     if (!stats) return undefined;
     if (key === 'ACTIVE') return stats.due + stats.draft + stats.paid;
     if (key === 'DUE') return stats.due;
+    if (key === 'OVERDUE') return stats.overdue;
+    if (key === 'PARTIAL') return stats.partial;
     if (key === 'DRAFT') return stats.draft;
     return key === 'PAID' ? stats.paid : stats.cancelled;
   }
 
   return (
     <div className="page-stack invoice-list-page">
-      <PageHeading title="Hóa đơn">
-        <Button onClick={() => setCronOpen(true)}>Tạo nháp tự động</Button>
+      <PageHeading title="Hóa đơn" description={formatPeriod(period)}>
+        <DatePicker aria-label="Kỳ hóa đơn" placeholder="Chọn tháng"
+          picker="month" format="MM/YYYY" value={month} allowClear={false}
+          onChange={(value) => changeFilters({ period: value?.format('YYYY-MM') })} />
+        <Select aria-label="Tòa nhà" placeholder="Tất cả tòa nhà" allowClear className="invoice-building-filter"
+          showSearch={{ optionFilterProp: 'label' }} value={buildingId} loading={buildings.isLoading}
+          options={buildings.data?.map(({ id, name }) => ({ value: id, label: name }))}
+          onChange={(value) => changeFilters({ buildingId: value === undefined ? undefined : String(value), floor: undefined, roomId: undefined })} />
+        <Button icon={<DownloadOutlined />} loading={exportSheet.isPending} disabled={!result?.total || invoices.isPlaceholderData}
+          onClick={() => exportSheet.mutate({ buildingId, period, status: tab, q: query || undefined, floor, roomId })}>Xuất Excel</Button>
+        <Button onClick={() => setReconciling(true)}>Đối soát</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setGenerating(true)}>Tạo hóa đơn</Button>
       </PageHeading>
 
       <Card>
         <div className="page-stack">
           <div className="invoice-toolbar">
-            <div className="invoice-building-control">
-              <label htmlFor="invoice-building">Tòa nhà</label>
-              <Select id="invoice-building" aria-label="Tòa nhà" placeholder="Chọn tòa nhà" allowClear
-                showSearch={{ optionFilterProp: 'label' }} value={buildingId} loading={buildings.isLoading}
-                options={buildings.data?.map(({ id, name }) => ({ value: id, label: name }))}
-                onChange={(value) => changeFilters({ buildingId: value === undefined ? undefined : String(value), floor: undefined, roomId: undefined })} />
-            </div>
-            <div className="invoice-building-control invoice-floor-control">
+            {buildingId !== undefined && <div className="invoice-building-control invoice-floor-control">
               <label htmlFor="invoice-floor">Tầng</label>
               <FloorSelect id="invoice-floor" buildingId={buildingId} value={floor}
                 onChange={(next) => changeFilters({ floor: next === undefined ? undefined : String(next), roomId: undefined })} />
-            </div>
-            <div className="invoice-building-control">
+            </div>}
+            {buildingId !== undefined && <div className="invoice-building-control">
               <label htmlFor="invoice-room">Phòng</label>
               <RoomSelect id="invoice-room" buildingId={buildingId} floor={floor} value={roomId} placeholder="Tất cả phòng"
                 onChange={(next) => changeFilters({ roomId: next === undefined ? undefined : String(next) })} />
-            </div>
+            </div>}
             <div className="invoice-period-control">
-              <label htmlFor="invoice-period">Kỳ hóa đơn</label>
               <div className="invoice-period-stepper">
                 <Button icon={<LeftOutlined />} aria-label="Tháng trước"
                   onClick={() => changeFilters({ period: month.subtract(1, 'month').format('YYYY-MM') })} />
-                <DatePicker id="invoice-period" aria-label="Kỳ hóa đơn" placeholder="Chọn tháng"
-                  picker="month" format="MM/YYYY" value={month} allowClear={false}
-                  onChange={(value) => changeFilters({ period: value?.format('YYYY-MM') })} />
                 <Button icon={<RightOutlined />} aria-label="Tháng sau"
                   onClick={() => changeFilters({ period: month.add(1, 'month').format('YYYY-MM') })} />
               </div>
             </div>
+            <Button onClick={() => setCronOpen(true)}>Tạo nháp tự động</Button>
           </div>
 
           {selectedBuilding?.waterBillingType === 'PER_PERSON' && (
@@ -262,15 +279,7 @@ export default function InvoicesPage() {
                 action={<Button onClick={() => issueBulk.mutate(run)}>Thử lại lô lỗi</Button>} />}
             </div>
           )}
-          {stats && (
-            <div className="invoice-summary">
-              <Statistic title="Phải thu" value={formatVND(stats.invoiced)} className="money-num" />
-              <Statistic title="Đã thu" value={formatVND(stats.collected)} className="money-num" />
-              <Statistic title="Còn nợ" value={formatVND(stats.remaining)}
-                className={`money-num${stats.remaining > 0 ? ' invoice-summary-due' : ''}`} />
-            </div>
-          )}
-          {ready ? <div>
+          <div>
           <div className="invoice-list-header">
             {screens.sm ? (
               <Tabs activeKey={tab} onChange={(status) => changeFilters({ status })} className="invoice-status-tabs"
@@ -286,7 +295,7 @@ export default function InvoicesPage() {
                 options={tabs.map(({ key, label }) => ({ value: key, label: stats ? `${label} (${countFor(key)})` : label }))} />
             )}
             <InvoiceSearch key={`${buildingId}:${period}`} value={query} onSearch={changeQuery} />
-            {!!stats?.draft && (
+            {buildingId !== undefined && !!stats?.draft && (
               <Button loading={issueBulk.isPending} onClick={confirmIssue}>Phát hành tất cả nháp ({stats.draft})</Button>
             )}
           </div>
@@ -302,6 +311,23 @@ export default function InvoicesPage() {
                 },
               })}
               loading={invoices.isFetching && !result?.rows.length}
+              summary={wide && totals ? () => (
+                <Table.Summary.Row className="invoice-ledger-total">
+                  <Table.Summary.Cell index={0} colSpan={2}>{result?.total ?? 0} hóa đơn</Table.Summary.Cell>
+                  <Table.Summary.Cell index={2} align="right">{formatVND(totals.invoiced)}</Table.Summary.Cell>
+                  <Table.Summary.Cell index={3} align="right">{formatVND(totals.collected)}</Table.Summary.Cell>
+                  <Table.Summary.Cell index={4} align="right"><span className={totals.remaining ? 'ledger-danger' : undefined}>{formatVND(totals.remaining)}</span></Table.Summary.Cell>
+                  <Table.Summary.Cell index={5} colSpan={2} />
+                </Table.Summary.Row>
+              ) : undefined}
+              footer={!wide && totals ? () => (
+                <section className="invoice-summary" aria-label="Tổng tiền hóa đơn">
+                  <Statistic title="Phải thu" value={formatVND(totals.invoiced)} className="money-num" />
+                  <Statistic title="Đã thu" value={formatVND(totals.collected)} className="money-num" />
+                  <Statistic title="Còn nợ" value={formatVND(totals.remaining)}
+                    className={`money-num${totals.remaining > 0 ? ' invoice-summary-due' : ''}`} />
+                </section>
+              ) : undefined}
               pagination={{
                 current: page, pageSize, total: result?.total ?? 0, simple: !screens.sm,
                 pageSizeOptions: [5, 10], showSizeChanger: true,
@@ -314,7 +340,7 @@ export default function InvoicesPage() {
                   ? 'Không có hóa đơn phù hợp.' : 'Chưa có hóa đơn cho tòa nhà và kỳ đã chọn.'} />,
               }} />
           )}
-          </div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chọn tòa nhà để xem danh sách hóa đơn." />}
+          </div>
         </div>
       </Card>
 
@@ -324,6 +350,7 @@ export default function InvoicesPage() {
         afterClose: () => setDetail(undefined),
       }} />}
       {cronOpen && <CronRunsModal onClose={() => setCronOpen(false)} />}
+      {reconciling && <PaymentReconciliation initialPeriod={period} onClose={() => setReconciling(false)} />}
       {generating && (
         <InvoiceGenerateModal period={period} buildingId={buildingId} buildings={buildings.data ?? []}
           onCreated={(createdPeriod, createdBuildingId) => setSearch(billingSearch({ buildingId: createdBuildingId, period: createdPeriod }), { replace: true })}

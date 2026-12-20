@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { notificationsApi } from '../api/notifications';
 import { useAuth } from '../features/auth/AuthContext';
+import { useRealtime } from '../features/notifications/RealtimeProvider';
 import type { NotificationGroup } from '../types';
 import { NOTIFICATION_TABS, NotificationList } from './NotificationList';
 
@@ -12,17 +13,17 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState<NotificationGroup | 'ALL'>('ALL');
   const { user } = useAuth();
+  const realtime = useRealtime();
   const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const params = { group: group === 'ALL' ? undefined : group, pageSize: 10 as const };
 
-  // Chỉ thăm dò số chưa đọc (rất nhẹ) mỗi 60 giây ± 10 giây để các trình duyệt không gọi trùng một nhịp;
-  // tab ẩn thì React Query tự dừng. Danh sách chỉ tải khi mở chuông, và tải lại khi có tin mới (latestId đổi).
+  // Giữ số chưa đọc cập nhật khi mạng cho phép HTTP nhưng không kết nối được socket.
   const [pollMs] = useState(() => 50_000 + Math.round(Math.random() * 20_000));
   const summary = useQuery({
     queryKey: ['notifications', 'unread'],
     queryFn: notificationsApi.unreadCount,
-    refetchInterval: pollMs,
+    refetchInterval: realtime ? false : pollMs,
     refetchIntervalInBackground: false,
   });
   const { data, isLoading } = useQuery({

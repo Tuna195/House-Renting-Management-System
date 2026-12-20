@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { buildingsApi } from '../../api/buildings';
@@ -8,7 +8,7 @@ import { contractsApi } from '../../api/contracts';
 import { roomsApi } from '../../api/rooms';
 import ContractDetailPage from '../contracts/ContractDetailPage';
 import RoomDetailPage from './RoomDetailPage';
-import RoomMapPage from './RoomMapPage';
+import RoomsPage, { RoomMapRedirect } from './RoomsPage';
 import { CONTRACT_STATUS, INVOICE_STATUS, ROOM_STATUS } from '../../utils/status';
 
 vi.mock('../../api/buildings', () => ({ buildingsApi: { list: vi.fn() } }));
@@ -17,7 +17,11 @@ vi.mock('../../api/contracts', () => ({ contractsApi: { get: vi.fn(), update: vi
 
 beforeEach(() => {
   vi.stubGlobal('innerWidth', 375);
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
@@ -47,14 +51,14 @@ it('status.ts thống nhất đầy đủ bảng màu trạng thái Phòng, Hợ
   expect(INVOICE_STATUS.UNPAID.color).toBe('orange');
 });
 
-it('RoomMapPage hiển thị Alert lỗi tiếng Việt kèm nút Thử lại thay vì báo nhầm chưa có tòa nhà khi lỗi mạng', async () => {
+it('Trang Phòng hiển thị lỗi tiếng Việt kèm nút Thử lại khi không tải được tòa nhà', async () => {
   vi.mocked(buildingsApi.list).mockRejectedValue(new Error('Mất kết nối máy chủ'));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/room-map']}>
-        <RoomMapPage />
+      <MemoryRouter initialEntries={['/rooms']}>
+        <RoomsPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -62,6 +66,37 @@ it('RoomMapPage hiển thị Alert lỗi tiếng Việt kèm nút Thử lại th
   expect(await screen.findByText('Đã có lỗi xảy ra')).toBeDefined();
   expect(screen.getByRole('button', { name: 'Thử lại' })).toBeDefined();
   expect(screen.queryByText(/Chưa có tòa nhà nào/i)).toBeNull();
+});
+
+it('giữ tòa nhà khi mở liên kết sơ đồ cũ và khi chuyển sang danh sách', async () => {
+  const building = {
+    id: 1, name: 'Tòa A', address: 'Hà Nội', description: null, electricityPrice: 3000,
+    waterPrice: 20000, waterBillingType: 'PER_M3' as const, invoiceDueDay: 5, createdAt: '',
+  };
+  vi.mocked(buildingsApi.list).mockResolvedValue([building, { ...building, id: 2, name: 'Tòa B' }]);
+  vi.mocked(roomsApi.list).mockResolvedValue([{
+    id: 7, buildingId: 2, name: 'P201', floor: 2, baseRent: 2000000, area: null,
+    maxOccupants: 2, status: 'VACANT', createdAt: '',
+  }]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/room-map?buildingId=2']}>
+        <Routes>
+          <Route path="/room-map" element={<RoomMapRedirect />} />
+          <Route path="/rooms" element={<RoomsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect((await screen.findByRole('link', { name: /Phòng P201/ })).getAttribute('href')).toBe('/rooms/7');
+  expect(roomsApi.list).toHaveBeenCalledWith({ buildingId: 2, status: undefined });
+  fireEvent.click(screen.getByRole('radio', { name: 'Danh sách' }));
+  expect(await screen.findByRole('columnheader', { name: 'Diện tích' })).toBeDefined();
+  expect(screen.getByRole('link', { name: 'P201' }).getAttribute('href')).toBe('/rooms/7');
+  expect(roomsApi.list).not.toHaveBeenCalledWith(expect.objectContaining({ buildingId: 1 }));
 });
 
 it('RoomDetailPage chặn ngay URL có ID sai định dạng (/rooms/01) bằng màn hình 404 tiếng Việt không gọi API', () => {
