@@ -160,13 +160,36 @@ it('tính lại theo chỉ số đọc trong transaction: chỉ số vừa sửa
   expect(db.invoiceItem.createMany.mock.calls[0][0].data.find(({ type }: { type: string }) => type === 'ELECTRICITY').description).toContain('330');
 });
 
-it('bỏ qua phòng có hai hợp đồng trong kỳ và hợp đồng không phủ đủ kỳ', async () => {
+it('đổi khách trong kỳ mà thiếu chỉ số bàn giao thì bỏ qua từng hợp đồng thiếu', async () => {
   db.building.findMany.mockResolvedValue(withRooms(
-    room(101, { contracts: [contract, { ...contract, id: 2 }] }),
+    room(101, { contracts: [
+      { ...contract, endDate: new Date('2026-10-10T00:00:00+07:00') },
+      { ...contract, id: 2, startDate: new Date('2026-10-15T00:00:00+07:00') },
+    ] }),
+  ));
+  expect(codes(await generateInvoices(1, request))).toEqual(['MULTIPLE_CONTRACTS', 'MULTIPLE_CONTRACTS']);
+  expect(db.$transaction).not.toHaveBeenCalled();
+});
+
+it('đổi khách trong kỳ có đủ chỉ số bàn giao: mỗi hợp đồng một hóa đơn nháp', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(
+    room(101, { contracts: [
+      { ...contract, endDate: new Date('2026-10-10T00:00:00+07:00'), moveOutElectric: 150, moveOutWater: 3 },
+      { ...contract, id: 2, startDate: new Date('2026-10-15T00:00:00+07:00'), endDate: null, moveInElectric: 160, moveInWater: 3 },
+    ] }),
+  ));
+  const preview = await preflightInvoices(1, request);
+  expect(preview.issues).toEqual([]);
+  expect(preview.eligible.map(({ contractId }) => contractId)).toEqual([1, 2]);
+});
+
+it('hợp đồng vào ở giữa tháng không còn bị chặn: tạo nháp với tiền phòng chia theo ngày', async () => {
+  db.building.findMany.mockResolvedValue(withRooms(
     room(103, { contracts: [{ ...contract, id: 3, startDate: new Date('2026-10-02T00:00:00+07:00') }] }),
   ));
-  expect(codes(await generateInvoices(1, request))).toEqual(['MULTIPLE_CONTRACTS', 'PARTIAL_PERIOD']);
-  expect(db.$transaction).not.toHaveBeenCalled();
+  const preview = await preflightInvoices(1, request);
+  expect(preview.issues).toEqual([]);
+  expect(preview.eligible).toHaveLength(1);
 });
 
 it.each([

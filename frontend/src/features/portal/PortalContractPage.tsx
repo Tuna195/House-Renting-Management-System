@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, Card, Descriptions, Empty, Flex, List, Skeleton, Space, Tag, Typography } from 'antd';
 import { getErrorMessage } from '../../api/client';
 import { portalApi } from '../../api/portal';
+import { ContractHistory } from '../../components/ContractHistory';
 import { formatDate, formatVND } from '../../utils/format';
 import { CONTRACT_STATUS, SERVICE_UNIT } from '../../utils/status';
 
@@ -13,6 +14,11 @@ export default function PortalContractPage() {
   });
 
   const contract = data?.contract ?? null;
+  const history = useQuery({
+    queryKey: ['portal', 'contract-history'],
+    queryFn: portalApi.getContractHistory,
+    enabled: contract !== null,
+  });
 
   return (
     <Flex vertical gap="middle" style={{ maxWidth: 800, margin: '0 auto', paddingBottom: 24, minWidth: 0 }}>
@@ -131,6 +137,13 @@ export default function PortalContractPage() {
               )}
             />
           </Card>
+
+          <ContractHistory
+            entries={history.data}
+            loading={history.isPending}
+            error={history.isError ? history.error : undefined}
+            description="Mọi lần chủ nhà tạo, sửa hoặc kết thúc hợp đồng đều được ghi lại kèm lý do và không thể xóa."
+          />
         </>
       )}
     </Flex>

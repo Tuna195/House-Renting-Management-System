@@ -169,6 +169,12 @@ model Contract {
   deposit   Int            @default(0) // Tiền cọc
   status    ContractStatus @default(ACTIVE)
   note      String?
+  // Chỉ số bàn giao (tùy chọn). Vào/trả phòng giữa tháng thì hóa đơn kỳ đó tính điện nước từ/tới các số này
+  // thay vì đầu/cuối kỳ của MeterReading, nhờ vậy hai khách nối tiếp trong cùng tháng được tách đúng phần dùng.
+  moveInElectric  Int? // Chỉ số điện lúc nhận phòng
+  moveInWater     Int? // Chỉ số nước lúc nhận phòng
+  moveOutElectric Int? // Chỉ số điện lúc trả phòng
+  moveOutWater    Int? // Chỉ số nước lúc trả phòng
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
@@ -179,6 +185,29 @@ model Contract {
 
   @@index([roomId])
   @@index([status, startDate, endDate]) // Lọc hợp đồng giao kỳ khi tạo nháp
+}
+
+enum ContractAuditAction {
+  CREATED // Tạo hợp đồng
+  UPDATED // Sửa điều khoản (bắt buộc ghi lý do)
+  ENDED // Kết thúc / trả phòng
+  DELETED // Xóa hợp đồng chưa phát sinh hóa đơn
+}
+
+/// Nhật ký thay đổi hợp đồng, chỉ thêm (trigger DB chặn UPDATE/DELETE) để chủ nhà và khách đối chiếu minh bạch,
+/// đặc biệt khi lùi/đổi ngày hợp đồng. Không khai báo FK để nhật ký còn giữ sau khi xóa hợp đồng.
+model ContractAuditLog {
+  id         Int                 @id @default(autoincrement())
+  contractId Int
+  roomId     Int
+  action     ContractAuditAction
+  actorId    Int // Chủ nhà thao tác
+  reason     String? // Lý do sửa (bắt buộc với UPDATED)
+  // Mảng { field, label, from, to }: giá trị trước và sau ở dạng hiển thị được (ngày YYYY-MM-DD, tiền VND, tên khách...)
+  changes    Json
+  createdAt  DateTime            @default(now())
+
+  @@index([contractId, createdAt])
 }
 
 // Bảng nối nhiều-nhiều: 1 hợp đồng có nhiều người ở, 1 người là đại diện

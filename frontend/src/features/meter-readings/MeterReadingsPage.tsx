@@ -1,13 +1,13 @@
 /** Trang nhập nhanh điện nước theo tòa nhà/tháng; điều phối truy vấn, bản nháp và lưu hàng loạt. */
 import { ArrowRightOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, DatePicker, Empty, Grid, Input, Pagination, Select, Skeleton, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Empty, Grid, Input, Pagination, Select, Skeleton, Table, Tag, Tooltip, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { getErrorMessage } from '../../api/client';
-import { meterApi } from '../../api/meter-readings';
+import { meterApi, type MeterRow } from '../../api/meter-readings';
 import { PageHeading } from '../../components/PageHeading';
 import { billingSearch, readBillingSearch } from '../../utils/billingSearch';
 import { formatPeriod } from '../../utils/format';
@@ -27,6 +27,34 @@ const pageSize = 10;
 
 function floorLabel(floor: number | null | undefined) {
   return floor == null ? 'Chưa gán tầng' : `Tầng ${floor}`;
+}
+
+const dayInPeriod = (date: string | null, period: string) => (date && dayjs(date).format('YYYY-MM') === period ? dayjs(date) : null);
+const handoverText = (electric: number | null, water: number | null) =>
+  (electric == null || water == null ? 'chưa ghi chỉ số bàn giao, hóa đơn sẽ dùng chỉ số đầu/cuối kỳ nhập ở đây'
+    : `chỉ số bàn giao: điện ${electric}, nước ${water} (hóa đơn dùng số này)`);
+
+/** Nhắc khách vào/trả phòng giữa tháng: tiền phòng tính theo ngày, điện nước theo chỉ số bàn giao trên hợp đồng. */
+function StayTags({ row, period }: { row: MeterRow; period: string }) {
+  const firstDay = `${period}-01`;
+  const tags = (row.contracts ?? []).flatMap((contract) => {
+    const start = dayInPeriod(contract.startDate, period);
+    const end = dayInPeriod(contract.endDate, period);
+    const lastDay = dayjs(firstDay).endOf('month').format('YYYY-MM-DD');
+    return [
+      start && start.format('YYYY-MM-DD') !== firstDay && (
+        <Tooltip key={`in-${contract.id}`} title={`Khách vào ở giữa tháng: ${handoverText(contract.moveInElectric, contract.moveInWater)}.`}>
+          <Tag color={contract.moveInElectric == null ? 'gold' : 'blue'}>Vào ở {start.format('DD/MM')}</Tag>
+        </Tooltip>
+      ),
+      end && end.format('YYYY-MM-DD') !== lastDay && (
+        <Tooltip key={`out-${contract.id}`} title={`Khách trả phòng giữa tháng: ${handoverText(contract.moveOutElectric, contract.moveOutWater)}.`}>
+          <Tag color={contract.moveOutElectric == null ? 'gold' : 'blue'}>Trả phòng {end.format('DD/MM')}</Tag>
+        </Tooltip>
+      ),
+    ].filter(Boolean);
+  });
+  return tags.length ? <>{tags}</> : null;
 }
 
 /** Kết nối dữ liệu API với bảng nhập, bộ lọc và phản hồi lưu cho chủ nhà. */
@@ -138,6 +166,7 @@ export default function MeterReadingsPage() {
           <span><Typography.Text strong>{row.room.name}</Typography.Text>
             <Typography.Text type="secondary"> · {floorLabel(row.room.floor)}</Typography.Text></span>
           {row.locked && <Tag>Đã khóa</Tag>}
+          <StayTags row={row} period={period} />
         </div>
       ),
     },
@@ -157,14 +186,14 @@ export default function MeterReadingsPage() {
         <div className="reading-list">
           <div className="field-row reading-filters">
             <div>
-              <label htmlFor="reading-building">Tòa nhà</label>
+              <label className="required-label" htmlFor="reading-building">Tòa nhà</label>
               <Select id="reading-building" aria-label="Tòa nhà" placeholder="Chọn tòa nhà" value={buildingId}
                 loading={buildingsQuery.isLoading}
                 options={buildingsQuery.data?.map(({ id, name }) => ({ value: id, label: name }))}
                 onChange={(value) => setSearch(billingSearch({ buildingId: value, period }), { replace: true })} />
             </div>
             <div>
-              <label htmlFor="reading-period">Tháng ghi chỉ số</label>
+              <label className="required-label" htmlFor="reading-period">Tháng ghi chỉ số</label>
               <DatePicker id="reading-period" aria-label="Tháng ghi chỉ số" picker="month" format="MM/YYYY"
                 allowClear={false} value={dayjs(`${period}-01`)} onChange={(date) => {
                   if (date) setSearch(billingSearch({ buildingId, period: date.format('YYYY-MM') }), { replace: true });
@@ -223,7 +252,7 @@ export default function MeterReadingsPage() {
                 <div className="reading-room-grid" data-meter-grid>
                   {pageRows.map((row) => (
                     <Card key={row.room.id} size="small" type="inner" title={`${row.room.name} · ${floorLabel(row.room.floor)}`}
-                      extra={row.locked && <Tag>Đã khóa</Tag>}>
+                      extra={<>{row.locked && <Tag>Đã khóa</Tag>}<StayTags row={row} period={period} /></>}>
                       <div className="reading-mobile-details">
                         <div className="reading-fields">{READING_FIELDS.map(({ field }) => renderInput(row, field, true))}</div>
                         <div className="reading-fields">

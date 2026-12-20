@@ -1,5 +1,5 @@
 // Trang Tổng quan của chủ nhà.
-// - Số liệu thật từ GET /dashboard/summary (TV1 — Tuần 6): lấp đầy, tiền thu, quá hạn, sự cố, hợp đồng sắp hết hạn
+// - Số liệu thật từ GET /dashboard/summary (TV1 — Tuần 6): trạng thái phòng, tiền thu, quá hạn, sự cố, hợp đồng sắp hết hạn
 // - Giao diện thẻ số liệu và danh sách công việc theo bản chuẩn hóa UI của TV3 (PR #15)
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -166,7 +166,7 @@ export default function DashboardPage() {
         <StatCard
           to="/room-map"
           icon={<HomeOutlined />}
-          title="Tỷ lệ lấp đầy"
+          title="Trạng thái phòng"
           value={`${rooms.occupancyRate}%`}
           footer={
             <>

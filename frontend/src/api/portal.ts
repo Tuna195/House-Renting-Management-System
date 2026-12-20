@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   ActiveContract,
+  ContractHistoryEntry,
   CreateMaintenanceInput,
   MaintenanceRequest,
   PortalInvoiceDetail,
@@ -37,4 +38,8 @@ export const portalApi = {
   // Lấy hợp đồng đang hiệu lực của khách (trả về null nếu chưa có)
   getActiveContract: () =>
     api.get<ActiveContract | null>('/portal/contract/active').then((r) => r.data),
+
+  // Nhật ký thay đổi hợp đồng đang thuê: ai sửa gì, khi nào, lý do gì
+  getContractHistory: () =>
+    api.get<ContractHistoryEntry[]>('/portal/contract/history').then((r) => r.data),
 };

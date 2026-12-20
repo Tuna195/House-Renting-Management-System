@@ -1,4 +1,6 @@
-import type { Contract, ContractDetail, ContractListResult, ContractInput, ContractStatus, ContractUpdateInput } from '../types';
+import type {
+  Contract, ContractDetail, ContractEndInput, ContractHistoryEntry, ContractListResult, ContractInput, ContractStatus, ContractUpdateInput,
+} from '../types';
 import { api } from './client';
 
 export interface ContractListParams {
@@ -18,6 +20,7 @@ export const contractsApi = {
   get: (id: number) => api.get<ContractDetail>(`/contracts/${id}`).then((r) => r.data),
   create: (data: ContractInput) => api.post<Contract>('/contracts', data).then((r) => r.data),
   update: (id: number, data: ContractUpdateInput) => api.patch<Contract>(`/contracts/${id}`, data).then((r) => r.data),
-  end: (id: number, endDate: string) => api.post<Contract>(`/contracts/${id}/end`, { endDate }).then((r) => r.data),
+  end: (id: number, data: ContractEndInput) => api.post<Contract>(`/contracts/${id}/end`, data).then((r) => r.data),
+  history: (id: number) => api.get<ContractHistoryEntry[]>(`/contracts/${id}/history`).then((r) => r.data),
   remove: (id: number) => api.delete(`/contracts/${id}`),
 };

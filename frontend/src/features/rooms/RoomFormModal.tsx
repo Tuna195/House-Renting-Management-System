@@ -38,7 +38,7 @@ export function RoomFormModal({ open, initialValues, defaultBuildingId, building
       onOk={() => form.submit()}
       forceRender
     >
-      <Form form={form} layout="vertical" onFinish={onSubmit} requiredMark="optional">
+      <Form form={form} layout="vertical" onFinish={onSubmit}>
         <Form.Item
           name="buildingId"
           label="Tòa nhà"
@@ -74,6 +74,7 @@ export function RoomFormModal({ open, initialValues, defaultBuildingId, building
           <Form.Item
             name="status"
             label="Trạng thái"
+            rules={[{ required: true, message: 'Chọn trạng thái phòng' }]}
             extra={initialValues.status === 'OCCUPIED' ? 'Phòng đang có hợp đồng, trạng thái tự cập nhật theo hợp đồng' : undefined}
           >
             <Select

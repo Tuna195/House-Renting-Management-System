@@ -37,7 +37,7 @@ export default function RegisterPage() {
   return (
     <AuthShell>
       <Card title="Đăng ký tài khoản chủ nhà">
-        <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
+        <Form layout="vertical" onFinish={onFinish}>
           <Form.Item name="fullName" label="Họ tên" rules={[{ required: true, message: 'Vui lòng nhập họ tên' }]}>
             <Input />
           </Form.Item>

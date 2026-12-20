@@ -135,7 +135,10 @@ export default function InvoicesPage() {
       return step;
     },
     onSuccess: ({ issued }) => { message.success(`Đã phát hành ${issued} hóa đơn`); },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['invoices', 'list'] }),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['invoices', 'list'] }),
+      queryClient.invalidateQueries({ queryKey: ['meter-readings'] }),
+    ]),
   });
 
   function confirmIssue() {

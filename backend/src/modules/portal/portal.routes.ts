@@ -30,4 +30,7 @@ router.post('/maintenance', validateBody(createMaintenanceSchema), controller.cr
 // GET /api/portal/contract/active — Lấy thông tin phòng và hợp đồng đang thuê
 router.get('/contract/active', controller.getActiveContract);
 
+// GET /api/portal/contract/history — Nhật ký thay đổi hợp đồng đang thuê (minh bạch với khách)
+router.get('/contract/history', controller.getContractHistory);
+
 export default router;

@@ -45,7 +45,7 @@ export function ServiceFormModal({
       onOk={() => form.submit()}
       forceRender
     >
-      <Form form={form} layout="vertical" onFinish={onSubmit} requiredMark="optional">
+      <Form form={form} layout="vertical" onFinish={onSubmit}>
         <Form.Item
           name="buildingId"
           label="Tòa nhà"
@@ -71,7 +71,7 @@ export function ServiceFormModal({
         <Form.Item
           name="unit"
           label="Cách tính"
-          rules={[{ required: true }]}
+          rules={[{ required: true, message: 'Chọn cách tính' }]}
           extra={inUse ? 'Đổi cách tính sẽ áp dụng cho các hóa đơn tạo sau này' : undefined}
         >
           <Select options={SERVICE_UNIT_OPTIONS} />
