@@ -324,4 +324,61 @@ describe.skipIf(!testUrl)('API hóa đơn với PostgreSQL thật', () => {
     ]) });
     expect(await db.invoice.count({ where: { contractId: { in: [p101.id, successor.id] } } })).toBe(0);
   });
+
+  it('đổi khách giữa tháng có chỉ số bàn giao: tách điện nước và tiền phòng cho từng hợp đồng', async () => {
+    const { p101 } = demo!;
+    // Kỳ 10: 120 → 250 kWh, 20 → 25 m³. Khách cũ trả phòng 15/10 ở 180 kWh / 22 m³, khách mới nhận 16/10 ở 181 kWh / 22 m³.
+    await db.contract.update({
+      where: { id: p101.id },
+      data: { endDate: new Date('2026-10-15T00:00:00+07:00'), moveOutElectric: 180, moveOutWater: 22 },
+    });
+    const successor = await db.contract.create({
+      data: {
+        roomId: p101.roomId, rentPrice: 3100000, startDate: new Date('2026-10-16T00:00:00+07:00'),
+        moveInElectric: 181, moveInWater: 22,
+      },
+    });
+    const response = await generate();
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ created: 2 });
+    const items = async (contractId: number) => (await db.invoice.findFirstOrThrow({
+      where: { contractId, period: DEMO_PERIOD }, include: { items: { orderBy: { id: 'asc' } } },
+    })).items;
+    const [oldRent, oldElectric, oldWater] = await items(p101.id);
+    expect(oldRent).toMatchObject({ description: 'Tiền phòng 2026-10: 15/31 ngày (ở từ 01/10 đến 15/10)', amount: 1621000 });
+    expect(oldElectric.description).toContain('120 → 180 (60 kWh)');
+    expect(oldWater.description).toBe('Nước: 20 → 22 (2 m³)');
+    const [newRent, newElectric, newWater] = await items(successor.id);
+    expect(newRent).toMatchObject({ description: 'Tiền phòng 2026-10: 16/31 ngày (ở từ 16/10 đến 31/10)', amount: 1600000 });
+    expect(newElectric.description).toContain('181 → 250 (69 kWh)');
+    expect(newWater.description).toBe('Nước: 22 → 25 (3 m³)');
+  });
+
+  it('phát hành khóa chỉ số điện nước, hủy hóa đơn thì mở khóa để sửa và lập lại', async () => {
+    const { p101, building, owner } = demo!;
+    const meter = (method = 'GET', body?: object) => fetch(
+      baseUrl.replace('/invoices', '/meter-readings') + (method === 'GET' ? `?buildingId=${building.id}&period=${DEMO_PERIOD}` : '/bulk'),
+      {
+        method,
+        headers: { Authorization: `Bearer ${signToken(owner)}`, 'Content-Type': 'application/json' },
+        ...(body && { body: JSON.stringify(body) }),
+      },
+    );
+    const lockedOf = async () => ((await (await meter()).json()) as { room: { id: number }; locked: boolean }[])
+      .find(({ room }) => room.id === p101.roomId)?.locked;
+    const save = () => meter('PUT', {
+      buildingId: building.id, period: DEMO_PERIOD,
+      readings: [{ roomId: p101.roomId, electricStart: 120, electricEnd: 260, waterStart: 20, waterEnd: 25 }],
+    });
+
+    expect((await generate()).status).toBe(201);
+    const invoice = await db.invoice.findFirstOrThrow({ where: { contractId: p101.id, period: DEMO_PERIOD } });
+    expect(await lockedOf()).toBe(false);
+    expect((await send(`/${invoice.id}/issue`)).status).toBe(200);
+    expect(await lockedOf()).toBe(true);
+    expect((await save()).status).toBe(409);
+    expect((await send(`/${invoice.id}/cancel`, { note: 'Sai chỉ số' })).status).toBe(200);
+    expect(await lockedOf()).toBe(false);
+    expect((await save()).status).toBe(200);
+  });
 });

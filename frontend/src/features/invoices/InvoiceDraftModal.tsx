@@ -69,7 +69,7 @@ export function InvoiceDraftModal({ open, invoice, submitting, onCancel, onSubmi
       width={640}
       forceRender
     >
-      <Form form={form} layout="vertical" requiredMark="optional" onFinish={submit}>
+      <Form form={form} layout="vertical" onFinish={submit}>
         <Typography.Text strong>Các khoản</Typography.Text>
         <Form.List name="items">
           {(fields, { add, remove }) => (

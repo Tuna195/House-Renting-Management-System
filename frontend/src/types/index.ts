@@ -166,6 +166,11 @@ export interface Contract {
   rentPrice: number;
   deposit: number;
   status: ContractStatus;
+  /** Chỉ số bàn giao: dùng tách điện nước khi vào/trả phòng giữa tháng. */
+  moveInElectric?: number | null;
+  moveInWater?: number | null;
+  moveOutElectric?: number | null;
+  moveOutWater?: number | null;
   room?: Pick<Room, 'id' | 'name'> & {
     buildingId?: number;
     maxOccupants?: number;
@@ -212,9 +217,39 @@ export interface ContractInput {
   tenantIds: number[];
   primaryTenantId: number;
   services: { serviceId: number; quantity: number }[];
+  moveInElectric?: number | null;
+  moveInWater?: number | null;
 }
 
-export type ContractUpdateInput = Partial<Omit<ContractInput, 'roomId' | 'endDate'>> & { endDate?: string | null };
+/** Sửa hợp đồng: bắt buộc lý do, được ghi vào nhật ký mà khách thuê cũng xem được. */
+export type ContractUpdateInput = Partial<Omit<ContractInput, 'roomId' | 'endDate'>> & { endDate?: string | null; reason: string };
+
+/** Kết thúc hợp đồng (trả phòng), có thể giữa tháng. */
+export interface ContractEndInput {
+  endDate: string;
+  reason?: string;
+  moveOutElectric?: number | null;
+  moveOutWater?: number | null;
+}
+
+export type ContractAuditAction = 'CREATED' | 'UPDATED' | 'ENDED' | 'DELETED';
+
+export interface ContractChange {
+  field: string;
+  label: string;
+  from: string | number | null;
+  to: string | number | null;
+}
+
+/** Một dòng nhật ký hợp đồng (GET /contracts/:id/history, GET /portal/contract/history). */
+export interface ContractHistoryEntry {
+  id: number;
+  action: ContractAuditAction;
+  actorName: string;
+  reason: string | null;
+  changes: ContractChange[];
+  createdAt: string;
+}
 
 export interface MeterReading {
   id: number;

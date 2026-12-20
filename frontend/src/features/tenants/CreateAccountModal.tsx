@@ -41,7 +41,7 @@ export function CreateAccountModal({ open, tenant, submitting, onCancel, onSubmi
         style={{ marginBottom: 16 }}
       />
 
-      <Form form={form} layout="vertical" onFinish={onSubmit} requiredMark="optional">
+      <Form form={form} layout="vertical" onFinish={onSubmit}>
         <Form.Item
           name="email"
           label="Email đăng nhập"

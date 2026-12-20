@@ -9,6 +9,15 @@ import { floorQuerySchema } from '../rooms/rooms.schema';
 
 const MAX_DB_INT = 2_147_483_647;
 
+// Chỉ số công tơ lúc bàn giao phòng: số nguyên không âm, bỏ trống được.
+const meterIndexSchema = z
+  .number({ invalid_type_error: 'Chỉ số phải là số nguyên' })
+  .int('Chỉ số phải là số nguyên')
+  .min(0, 'Chỉ số không được âm')
+  .max(MAX_DB_INT, `Chỉ số không được vượt ${MAX_DB_INT}`)
+  .nullable()
+  .optional();
+
 export const contractStatusSchema = z.enum(['ACTIVE', 'ENDED', 'CANCELLED']);
 
 export const createContractBaseSchema = z.object({
@@ -22,6 +31,9 @@ export const createContractBaseSchema = z.object({
     .min(1, 'Cần ít nhất 1 người ở')
     .refine((tenantIds) => new Set(tenantIds).size === tenantIds.length, 'Danh sách người ở không được trùng'),
   primaryTenantId: z.number().int().positive().max(MAX_DB_INT),
+  // Chỉ số điện, nước lúc nhận phòng: dùng làm chỉ số đầu của kỳ vào ở giữa tháng.
+  moveInElectric: meterIndexSchema,
+  moveInWater: meterIndexSchema,
   services: z
     .array(
       z.object({
@@ -56,8 +68,19 @@ export const listContractsQuerySchema = z.object({
   pageSize: z.enum(['5', '10', '25', '50']).default('10').transform(Number),
 });
 
+// Lý do sửa/kết thúc được lưu vào nhật ký hợp đồng để chủ nhà và khách cùng đối chiếu.
+const reasonSchema = z
+  .string({ required_error: 'Vui lòng nhập lý do sửa hợp đồng', invalid_type_error: 'Lý do không hợp lệ' })
+  .trim()
+  .min(5, 'Lý do sửa hợp đồng cần ít nhất 5 ký tự')
+  .max(500, 'Lý do tối đa 500 ký tự');
+
 export const endContractSchema = z.object({
   endDate: z.coerce.date(),
+  reason: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự').optional(),
+  // Chỉ số điện, nước lúc trả phòng: dùng làm chỉ số cuối của kỳ trả phòng giữa tháng.
+  moveOutElectric: meterIndexSchema,
+  moveOutWater: meterIndexSchema,
 });
 
 export const createContractSchema = createContractBaseSchema
@@ -70,7 +93,7 @@ export const createContractSchema = createContractBaseSchema
 export const updateContractSchema = createContractBaseSchema
   .omit({ roomId: true })
   .partial()
-  .extend({ endDate: z.coerce.date().nullable().optional() })
+  .extend({ endDate: z.coerce.date().nullable().optional(), reason: reasonSchema })
   .refine((data) => !data.primaryTenantId || !data.tenantIds || data.tenantIds.includes(data.primaryTenantId), {
     message: 'Người đại diện phải nằm trong danh sách người ở',
     path: ['primaryTenantId'],

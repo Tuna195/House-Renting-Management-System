@@ -85,7 +85,11 @@ export function InvoiceDetail({ id, overlay }: {
   const onSuccess = (text: string) => async () => {
     setDialog(null);
     message.success(text);
-    await queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    // Phát hành khóa / hủy mở khóa chỉ số điện nước của kỳ: tải lại trang chỉ số.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+      queryClient.invalidateQueries({ queryKey: ['meter-readings'] }),
+    ]);
   };
   const onError = (mutationError: unknown) => { message.error(getErrorMessage(mutationError)); };
   const issue = useMutation({ mutationFn: () => invoicesApi.issue(invoiceId), onSuccess: onSuccess('Đã phát hành hóa đơn'), onError });

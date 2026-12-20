@@ -50,7 +50,7 @@ export function TenantFormModal({ open, initialValues, submitting, onCancel, onS
       onOk={() => form.submit()}
       forceRender
     >
-      <Form form={form} layout="vertical" onFinish={handleFinish} requiredMark="optional">
+      <Form form={form} layout="vertical" onFinish={handleFinish}>
         <Form.Item
           name="fullName"
           label="Họ và tên"

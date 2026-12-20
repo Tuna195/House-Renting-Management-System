@@ -108,7 +108,7 @@ export default function DashboardPage() {
           <small>{data.overdueCount} hóa đơn{oldest && ` · lâu nhất ${invoiceDaysOverdue(oldest.dueDate)} ngày`}</small>
         </Link>
         <Link to={{ pathname: '/rooms', search: billingSearch({ buildingId }).toString() }}>
-          <span>Lấp đầy</span>
+          <span>Trạng thái phòng</span>
           <strong>{rooms.OCCUPIED}/{rooms.total} phòng</strong>
           <small>{rooms.VACANT} trống · {rooms.MAINTENANCE} đang sửa</small>
           <div className="ledger-occupancy" role="img" aria-label={`${rooms.occupancyRate}% phòng đang thuê`}>

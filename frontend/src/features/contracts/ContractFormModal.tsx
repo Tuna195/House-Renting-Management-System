@@ -1,4 +1,4 @@
-import { Alert, Checkbox, DatePicker, Form, InputNumber, Radio, Select, Space, Typography, Modal } from 'antd';
+import { Alert, Checkbox, DatePicker, Form, Input, InputNumber, Radio, Select, Space, Typography, Modal } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -21,14 +21,19 @@ interface ContractFormValues {
   primaryTenantId: number;
   selectedServiceIds?: number[];
   serviceQuantities?: Record<number, number | null>;
+  moveInElectric?: number | null;
+  moveInWater?: number | null;
+  reason?: string;
 }
+
+export type ContractFormSubmit = Omit<ContractInput, 'endDate'> & { endDate?: string | null; reason?: string };
 
 interface Props {
   open: boolean;
   submitting: boolean;
   contract?: ContractDetail;
   onCancel: () => void;
-  onSubmit: (values: Omit<ContractInput, 'endDate'> & { endDate?: string | null }) => void;
+  onSubmit: (values: ContractFormSubmit) => void;
 }
 
 const EMPTY_TENANT_IDS: number[] = [];
@@ -89,6 +94,9 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
       endDate: contract.endDate ? dayjs(contract.endDate) : null,
       rentPrice: contract.rentPrice,
       deposit: contract.deposit,
+      moveInElectric: contract.moveInElectric ?? null,
+      moveInWater: contract.moveInWater ?? null,
+      reason: '',
       tenantIds: (contract.tenants ?? []).map(({ tenantId }) => tenantId),
       primaryTenantId: contract.tenants?.find(({ isPrimary }) => isPrimary)?.tenantId,
       selectedServiceIds: (contract.services ?? []).map(({ serviceId }) => serviceId),
@@ -134,7 +142,9 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
   }
 
   const handleFinish = (values: ContractFormValues) => {
-    const { startDate, endDate, selectedServiceIds: serviceIds = [], serviceQuantities = {}, ...contractValues } = values;
+    const {
+      startDate, endDate, selectedServiceIds: serviceIds = [], serviceQuantities = {}, moveInElectric, moveInWater, reason, ...contractValues
+    } = values;
     const services = (servicesQuery.data ?? [])
       .filter((service) => serviceIds.includes(service.id))
       .map((service) => ({
@@ -146,6 +156,9 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
       ...contractValues,
       startDate: startDate.format('YYYY-MM-DD'),
       ...(contract ? { endDate: endDate ? endDate.format('YYYY-MM-DD') : null } : endDate && { endDate: endDate.format('YYYY-MM-DD') }),
+      moveInElectric: moveInElectric ?? null,
+      moveInWater: moveInWater ?? null,
+      ...(contract && { reason: reason?.trim() ?? '' }),
       services,
     });
   };
@@ -189,9 +202,17 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
         form={form}
         layout="vertical"
         onFinish={handleFinish}
-        requiredMark="optional"
         initialValues={{ deposit: 0 }}
       >
+        {contract && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="Mọi thay đổi đều được ghi vào lịch sử hợp đồng"
+            description="Khách thuê xem được giá trị cũ, giá trị mới và lý do sửa. Khi hợp đồng đã có hóa đơn: không đổi được ngày bắt đầu và chỉ số lúc nhận phòng, ngày kết thúc không được lùi vào tháng đã lập hóa đơn. Giá thuê, dịch vụ mới chỉ áp dụng cho hóa đơn tạo sau khi sửa."
+          />
+        )}
         {contract ? (
           <>
             <Form.Item name="roomId" hidden><InputNumber /></Form.Item>
@@ -314,6 +335,17 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
           <InputNumber min={0} max={MAX_DB_INT} step={100000} style={{ width: '100%' }} />
         </Form.Item>
 
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <Form.Item name="moveInElectric" label="Chỉ số điện lúc nhận phòng" style={{ flex: '1 1 180px' }}
+            tooltip="Ghi khi khách vào ở giữa tháng: hóa đơn tháng đầu tính điện từ số này thay vì chỉ số đầu tháng.">
+            <InputNumber min={0} max={MAX_DB_INT} precision={0} style={{ width: '100%' }} placeholder="Không bắt buộc (kWh)" />
+          </Form.Item>
+          <Form.Item name="moveInWater" label="Chỉ số nước lúc nhận phòng" style={{ flex: '1 1 180px' }}
+            tooltip="Ghi khi khách vào ở giữa tháng: hóa đơn tháng đầu tính nước từ số này thay vì chỉ số đầu tháng.">
+            <InputNumber min={0} max={MAX_DB_INT} precision={0} style={{ width: '100%' }} placeholder="Không bắt buộc (m³)" />
+          </Form.Item>
+        </div>
+
         <Form.Item label="Dịch vụ">
           {!selectedRoom && <Typography.Text type="secondary">Chọn phòng để xem dịch vụ của tòa nhà.</Typography.Text>}
           {selectedRoom && servicesQuery.isLoading && <Typography.Text type="secondary">Đang tải dịch vụ...</Typography.Text>}
@@ -347,6 +379,20 @@ export function ContractFormModal({ open, submitting, contract, onCancel, onSubm
               <InputNumber min={1} precision={0} style={{ width: '100%' }} />
             </Form.Item>
           ))}
+
+        {contract && (
+          <Form.Item
+            name="reason"
+            label="Lý do sửa hợp đồng"
+            rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập lý do sửa hợp đồng' },
+              { min: 5, message: 'Lý do cần ít nhất 5 ký tự' },
+              { max: 500, message: 'Lý do tối đa 500 ký tự' },
+            ]}
+          >
+            <Input.TextArea rows={2} maxLength={500} showCount placeholder="VD: Gia hạn thêm 6 tháng theo thỏa thuận ngày 20/12" />
+          </Form.Item>
+        )}
       </Form>
     </Modal>
   );

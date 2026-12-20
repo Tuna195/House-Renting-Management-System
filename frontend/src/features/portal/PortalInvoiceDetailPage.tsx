@@ -261,7 +261,6 @@ export default function PortalInvoiceDetailPage() {
           <Form
             form={reportForm}
             layout="vertical"
-            requiredMark="optional"
             onFinish={(values) => reportMutation.mutate(values)}
           >
             <Form.Item name="amount" label="Số tiền đã chuyển (đ)" rules={[{ required: true, message: 'Nhập số tiền' }]}>

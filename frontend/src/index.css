@@ -1246,3 +1246,12 @@ body {
   background: #2147a8;
   border-radius: 4px 4px 0 0;
 }
+
+/* Dấu * cho nhãn tự viết (không qua Form.Item) của trường bắt buộc, giống dấu * của Ant Design Form.
+   Dùng ::before để không làm đổi nội dung chữ của nhãn (getByLabelText, trình đọc màn hình). */
+label.required-label::before {
+  content: '*';
+  color: #ff4d4f;
+  margin-inline-end: 4px;
+  font-family: SimSun, sans-serif;
+}

@@ -154,7 +154,7 @@ export function UtilityPricingDrawer({ building, submitting, onClose, onSubmit }
             </Typography.Text>
             {mode === 'flat' ? (
               <div>
-                <label htmlFor={`${inputId}-electricity-price`}>Giá điện (đ/kWh)</label>
+                <label className="required-label" htmlFor={`${inputId}-electricity-price`}>Giá điện (đ/kWh)</label>
                 <InputNumber {...moneyInput} id={`${inputId}-electricity-price`}
                   value={flatPrice} onChange={(price) => setFlatPrice(price === '' ? null : price)} style={{ width: '100%' }} />
               </div>
@@ -220,7 +220,7 @@ export function UtilityPricingDrawer({ building, submitting, onClose, onSubmit }
             </Typography.Text>
             {perPerson && <Alert type="warning" showIcon title="Lập hóa đơn tự động hiện yêu cầu tính nước theo m³." />}
             <div>
-              <label htmlFor={`${inputId}-water-price`}>{waterPriceLabel}</label>
+              <label className="required-label" htmlFor={`${inputId}-water-price`}>{waterPriceLabel}</label>
               <InputNumber {...moneyInput} id={`${inputId}-water-price`}
                 value={waterPrice} onChange={(price) => setWaterPrice(price === '' ? null : price)} style={{ width: '100%' }} />
             </div>

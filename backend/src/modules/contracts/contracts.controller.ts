@@ -19,7 +19,7 @@ export async function getOne(req: Request, res: Response) {
 export async function create(req: Request, res: Response) {
   const query = createContractSchema.safeParse(req.body);
   if (!query.success) {
-    throw new AppError(400, 'Tham số lọc không hợp lệ', query.error.flatten().fieldErrors);
+    throw new AppError(400, 'Dữ liệu không hợp lệ', query.error.flatten().fieldErrors);
   }
   res.status(201).json(await service.createContract(currentUser(req).id, query.data));
 }
@@ -27,7 +27,7 @@ export async function create(req: Request, res: Response) {
 export async function update(req: Request, res: Response) {
   const query = updateContractSchema.safeParse(req.body);
   if (!query.success) {
-    throw new AppError(400, 'Tham số lọc không hợp lệ', query.error.flatten().fieldErrors);
+    throw new AppError(400, 'Dữ liệu không hợp lệ', query.error.flatten().fieldErrors);
   }
   res.json(await service.updateContract(currentUser(req).id, parseId(req.params.id), query.data));
 }
@@ -42,5 +42,9 @@ export async function end(req: Request, res: Response) {
   if (!body.success) {
     throw new AppError(400, 'Dữ liệu không hợp lệ', body.error.flatten().fieldErrors);
   }
-  res.json(await service.endContract(currentUser(req).id, parseId(req.params.id), body.data.endDate));
+  res.json(await service.endContract(currentUser(req).id, parseId(req.params.id), body.data));
+}
+
+export async function history(req: Request, res: Response) {
+  res.json(await service.listContractHistory(currentUser(req).id, parseId(req.params.id)));
 }

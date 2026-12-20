@@ -3,17 +3,17 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Alert, App, Button, Card, Empty, Grid, Input, List, Popconfirm, Select, Space, Table, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
-import dayjs from 'dayjs';
 import { Link, useSearchParams } from 'react-router-dom';
 import { buildingsApi } from '../../api/buildings';
 import { contractsApi } from '../../api/contracts';
 import { getErrorMessage } from '../../api/client';
 import { PageHeading } from '../../components/PageHeading';
 import { FloorSelect, floorLabel, parseFloor, RoomSelect } from '../../components/RoomPickers';
-import type { ContractInput, ContractListRow, ContractStatus } from '../../types';
+import type { ContractEndInput, ContractInput, ContractListRow, ContractStatus } from '../../types';
 import { formatDate, formatVND } from '../../utils/format';
 import { CONTRACT_STATUS, CONTRACT_STATUS_OPTIONS } from '../../utils/status';
 import { ContractFormModal } from './ContractFormModal';
+import { EndContractModal } from './EndContractModal';
 
 const QUERY_KEY = ['contracts'];
 
@@ -85,12 +85,15 @@ export default function ContractsPage() {
     onError: (mutationError) => message.error(getErrorMessage(mutationError)),
   });
 
+  const [ending, setEnding] = useState<ContractListRow | null>(null);
   const endMutation = useMutation({
-    mutationFn: (id: number) => contractsApi.end(id, dayjs().format('YYYY-MM-DD')),
+    mutationFn: ({ id, values }: { id: number; values: ContractEndInput }) => contractsApi.end(id, values),
     onSuccess: () => {
       message.success('Đã kết thúc hợp đồng');
+      setEnding(null);
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      queryClient.invalidateQueries({ queryKey: ['meter-readings'] });
     },
     onError: (mutationError) => message.error(getErrorMessage(mutationError)),
   });
@@ -98,18 +101,7 @@ export default function ContractsPage() {
   const rows = data?.rows ?? [];
   const actions = (contract: ContractListRow) => (
     <Space wrap>
-      {contract.status === 'ACTIVE' && (
-        <Popconfirm
-          title="Kết thúc hợp đồng này?"
-          description={`Ngày kết thúc sẽ là ${dayjs().format('DD/MM/YYYY')}.`}
-          okText="Kết thúc"
-          cancelText="Hủy"
-          okButtonProps={{ loading: endMutation.isPending }}
-          onConfirm={() => endMutation.mutate(contract.id)}
-        >
-          <Button>Kết thúc</Button>
-        </Popconfirm>
-      )}
+      {contract.status === 'ACTIVE' && <Button onClick={() => setEnding(contract)}>Kết thúc</Button>}
       <Popconfirm
         title="Xóa hợp đồng này?"
         description="Hành động này không thể hoàn tác."
@@ -250,6 +242,12 @@ export default function ContractsPage() {
           submitting={createMutation.isPending}
           onCancel={() => setFormOpen(false)}
           onSubmit={(values) => createMutation.mutate({ ...values, endDate: values.endDate ?? undefined })}
+        />
+        <EndContractModal
+          contract={ending && { id: ending.id, roomName: ending.roomName, startDate: ending.startDate }}
+          submitting={endMutation.isPending}
+          onCancel={() => setEnding(null)}
+          onSubmit={(id, values) => endMutation.mutate({ id, values })}
         />
       </Card>
     </div>
